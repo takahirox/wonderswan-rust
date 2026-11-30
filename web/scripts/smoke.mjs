@@ -394,9 +394,20 @@ async function speedKeyboardChecks() {
   const rtcSync = await page.evaluate(() => window.lastRtcSync);
   assert.ok(rtcSync >= beforeRtcSync && rtcSync <= Date.now(), 'RTC sync receives actual epoch milliseconds');
 
+  await select.selectOption('2');
   await select.focus();
   await page.keyboard.down('f');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'screen');
+  await select.focus();
+  await page.keyboard.press('4');
+  assert.equal(await select.inputValue(), '4', 'typing commits a multiplier through the native selector');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'speed-multiplier');
+  assert.equal(await held(), 'true', 'selecting with the keyboard preserves the F hold');
+  await page.keyboard.down('z');
+  await advance(0, 80);
+  await expectInput(0, 0, 4);
+  await page.keyboard.up('z');
+
   await select.selectOption('0.5');
   assert.equal(await button.locator('.speed-slow').isVisible(), true);
   assert.equal(await advance(0, 200), 7, 'an active multiplier change resets the budget');
