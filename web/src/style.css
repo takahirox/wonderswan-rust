@@ -185,6 +185,11 @@ canvas {
   gap: 6px;
 }
 .toolbar { grid-area: toolbar; position: relative; gap: 8px 12px; margin-bottom: 24px; }
+#speed-controls { display: flex; align-items: center; gap: 4px; flex: none; }
+#speed-multiplier { min-width: 44px; padding-inline: 4px; }
+#hold-speed { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#hold-speed[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+#hold-speed:not([data-slow]) .speed-slow, #hold-speed[data-slow] .speed-fast { display: none; }
 .state-controls, .state-picker-actions, .state-delete-confirmation { display: flex; align-items: center; gap: 4px; }
 .state-controls { max-width: 100%; }
 #select-state {
@@ -460,6 +465,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   }
   .toolbar { gap: 6px 8px; }
   .playback, .sound-controls { gap: 4px; }
+  .display-control select { padding-inline: 8px; }
   #volume { width: clamp(48px, 13vw, 106px); }
   .cartridge { margin-top: 24px; }
   #game {
@@ -634,12 +640,19 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 #game:fullscreen .fullscreen-management {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 4px;
 }
-.fullscreen-management .state-controls { flex: 0 1 auto; min-width: 0; margin: 0; }
+.fullscreen-management .state-controls {
+  flex: 1 1 144px;
+  min-width: 0;
+  max-width: max-content;
+  margin: 0;
+}
 .fullscreen-management .state-controls button { min-height: 44px; padding-inline: 8px; }
-.fullscreen-management .state-controls button:not(#select-state) { flex: none; min-width: 44px; }
+.fullscreen-management #select-state { min-width: 44px; }
+.fullscreen-management .state-controls button:not(#select-state) { flex: none; min-width: 44px; padding-inline: 4px; }
 .fullscreen-management .state-label {
   /* The selected destination is the visible button label in fullscreen. */
   position: absolute;

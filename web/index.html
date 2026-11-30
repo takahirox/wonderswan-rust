@@ -44,6 +44,26 @@
             <input id="volume" type="range" min="0" max="100" step="1" value="70" disabled />
             <output id="volume-value" for="volume" aria-live="off">70%</output>
           </div>
+          <div id="speed-controls" role="group" aria-label="Game speed">
+            <button id="hold-speed" class="icon-button" type="button" aria-label="Hold to change speed"
+              aria-keyshortcuts="F" aria-pressed="false" title="Hold to change speed (F)" disabled>
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="speed-fast" d="m3 5 9 7-9 7Zm9 0 9 7-9 7Z" />
+                <path class="speed-slow" d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l-3 2" />
+              </svg>
+            </button>
+            <select id="speed-multiplier" aria-label="Hold speed multiplier" disabled>
+              <option value="0.25">0.25×</option>
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2" selected>2×</option>
+              <option value="3">3×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+          </div>
           <div class="display-control">
             <label for="display-effect">Display</label>
             <select id="display-effect" aria-describedby="display-help" disabled>
@@ -196,6 +216,10 @@
             <dt>Start</dt><dd>Enter</dd>
           </dl>
           <p>Click the screen to use the keyboard. Hold X and Y directions together with A, B, or Start.</p>
+          <p>Choose a speed multiplier, then hold F or the speed button to apply it in windowed or fullscreen play.
+            With the speed button focused, hold Space or Enter. Audio is silent during the hold.
+            Release to return to 1× and resume audio at your usual settings. This browser remembers the multiplier, which defaults to 2×.
+            Fast speeds depend on your device.</p>
           <p>Touch controls appear on small or touch screens. When you leave the tab, gameplay pauses.
             A game that was playing resumes automatically when you return, once Help is closed.
             If you chose Pause, use Resume to play again. Reset reboots the loaded cartridge and keeps saved progress.</p>
@@ -217,7 +241,7 @@
           <p id="orientation-help">Auto uses the cartridge header. Choose Horizontal or Vertical to rotate the picture and touch controls together without restarting. Your choice is saved in this browser for this cartridge’s ROM contents. Turning your phone only changes how the player fits on screen.</p>
           <p>Each keypad keeps its physical X or Y labels and keyboard bindings. Clockwise from the top, the buttons are 1, 2, 3, 4 in Horizontal and 2, 3, 4, 1 in Vertical.</p>
           <h3>Display</h3>
-          <p>Fullscreen keeps the Save state picker, Save and Load above the picture, with the controller on touch screens.
+          <p>Fullscreen keeps the speed controls, Save state picker, Save and Load above the picture, with the controller on touch screens.
             Use Exit fullscreen or Escape to return to the player. Your browser may leave fullscreen when opening a file dialog.</p>
           <p>Retro CRT adds a mask and scanlines. Clean shows sharp pixels. LCD Light adds subtle cells and persistence. LCD Authentic uses a stronger effect tailored to each console. Your choice stays in this browser. If graphics effects fail, the player uses Clean.</p>
           <p>After choosing a display effect, press Escape or click the game screen to return to gameplay input.</p>

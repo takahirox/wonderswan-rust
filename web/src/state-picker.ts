@@ -10,6 +10,7 @@ interface StateControls {
   canSave: () => boolean;
   onBusy: () => void;
   onOpen: () => void;
+  onLoad: () => void;
   capture: () => Promise<{ bytes: Uint8Array; thumbnail: Blob; timestamp: number }>;
   inspect: (bytes: Uint8Array) => Promise<Blob>;
   restore: (bytes: Uint8Array) => void;
@@ -221,6 +222,7 @@ export function statePicker(controls: StateControls) {
   load.addEventListener("click", () => void run(async scope => {
     const entry = selections.get(scope);
     if (!entry) return;
+    controls.onLoad();
     const bytes = await readState(scope, entry.id);
     controls.restore(bytes);
     feedback("Save state loaded.", true);

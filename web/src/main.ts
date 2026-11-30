@@ -17,6 +17,10 @@ const errorStatus = element<HTMLParagraphElement>("error");
 const canvas = element<HTMLCanvasElement>("screen");
 const player = element<HTMLElement>("player");
 const toolbar = element("controls");
+const speedControls = element("speed-controls");
+const speedButton = element<HTMLButtonElement>("hold-speed");
+const speedSelect = element<HTMLSelectElement>("speed-multiplier");
+const speedPreference = "wonderswan:speed:v1";
 const game = element("game");
 const screenFrame = element("display");
 const orientationSelect = element<HTMLSelectElement>("orientation");
@@ -107,6 +111,17 @@ async function main() {
   let production: number | null = null;
   let lastTime = 0;
   let elapsed = 0;
+  let playbackSpeed = 1;
+  const speedKeys = new Set<string>();
+  const speedPointers = new Set<number>();
+  const speedOptions = new Set([...speedSelect.options].map(option => option.value));
+  let selectedSpeed = "2";
+  try {
+    const stored = localStorage.getItem(speedPreference);
+    if (stored !== null && speedOptions.has(stored)) selectedSpeed = stored;
+  } catch { /* Use the default when storage is unavailable. */ }
+  speedSelect.value = selectedSpeed;
+  speedButton.toggleAttribute("data-slow", Number(selectedSpeed) < 1);
   let dirty = false;
   let framePending = false;
   const pressed = new Set<string>();
@@ -126,7 +141,7 @@ async function main() {
     machine.set_buttons(mask);
     for (const button of touchButtons) button.classList.toggle("is-pressed", (mask & Number(button.dataset.button)) !== 0);
   }
-  function clearKeys() {
+  function clearGameInput() {
     pressed.clear();
     for (const [id, button] of pointers) {
       if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
@@ -134,6 +149,33 @@ async function main() {
     pointers.clear();
     activated.clear();
     updateButtons();
+  }
+  function resetPacing() {
+    if (production !== null) clearTimeout(production);
+    lastTime = performance.now();
+    elapsed = 0;
+    production = running ? window.setTimeout(tick, 0) : null;
+  }
+  function updateSpeed() {
+    const speed = speedKeys.size || speedPointers.size ? Number(selectedSpeed) : 1;
+    if (speed === playbackSpeed) return;
+    playbackSpeed = speed;
+    speedButton.setAttribute("aria-pressed", String(speed !== 1));
+    sound.setSuppressed(speed !== 1);
+    // Start a fresh budget at the new rate, even if a production callback was pending.
+    resetPacing();
+  }
+  function clearSpeed() {
+    speedKeys.clear();
+    for (const id of speedPointers) {
+      if (speedButton.hasPointerCapture(id)) speedButton.releasePointerCapture(id);
+    }
+    speedPointers.clear();
+    updateSpeed();
+  }
+  function clearKeys() {
+    clearGameInput();
+    clearSpeed();
   }
   function captureFrame() {
     framePending = false;
@@ -175,6 +217,7 @@ async function main() {
     pauseButton.disabled = loaded === null || faulted || loading;
     resetButton.disabled = loaded === null || states.busy;
     pauseButton.textContent = running ? "Pause" : loaded ? "Resume" : "Play";
+    speedButton.disabled = !running;
     for (const button of touchButtons) button.disabled = !running;
     states.refresh();
     updateDiagnostics();
@@ -190,17 +233,13 @@ async function main() {
     if (framePending) captureFrame();
     running = canRun;
     if (animation !== null) cancelAnimationFrame(animation);
-    if (production !== null) clearTimeout(production);
     animation = null;
-    production = null;
-    lastTime = performance.now();
-    elapsed = 0;
     dirty = false;
     clearKeys();
+    resetPacing();
     if (running) {
       display.resetHistory();
       sound.resume();
-      production = window.setTimeout(tick, 0);
       animation = requestAnimationFrame(present);
     }
     else { sound.pause(); persist(); }
@@ -231,7 +270,7 @@ async function main() {
     const time = performance.now();
     // Presentation cadence must not determine how much PCM is produced. Bound
     // both backlog and work per turn after stalls; a suspended page is paused.
-    elapsed = Math.min(elapsed + time - lastTime, sound.catchUpMs);
+    elapsed = Math.min(elapsed + (time - lastTime) * playbackSpeed, sound.catchUpMs);
     lastTime = time;
     syncClock();
     try {
@@ -249,8 +288,8 @@ async function main() {
         frames++;
       }
       dirty ||= frames > 0;
-      production = window.setTimeout(tick, Math.max(0, Math.min(8,
-        1000 / machine.frame_rate() - elapsed - (performance.now() - time))));
+      const remaining = (1000 / machine.frame_rate() - elapsed) / playbackSpeed;
+      production = window.setTimeout(tick, Math.max(0, Math.min(8, remaining - (performance.now() - time))));
     } catch (error) { failed(error); }
   }
   function focusGame() {
@@ -442,6 +481,7 @@ async function main() {
     scope: () => loaded && !loading ? `${loaded.key}:${machine.model()}` : null,
     canSave: () => !faulted,
     onOpen: clearKeys,
+    onLoad: clearSpeed,
     onBusy: refresh,
     maxBytes: max_snapshot_bytes(),
     async capture() {
@@ -470,12 +510,8 @@ async function main() {
       errorStatus.textContent = "";
       dirty = false;
       draw();
-      if (production !== null) clearTimeout(production);
-      production = null;
-      lastTime = performance.now();
-      elapsed = 0;
+      resetPacing();
       syncPlayback();
-      if (running && production === null) production = window.setTimeout(tick, 0);
       if (running && canFocusGame()) canvas.focus({ preventScroll: true });
     },
   });
@@ -560,10 +596,12 @@ async function main() {
     gameplayFullscreen = active;
     if (active) {
       exitFullscreenButton.before(stateControls);
+      exitFullscreenButton.before(speedControls);
       fullscreenManagement.append(stateStatus);
       fullscreenViewport.scrollTo(0, 0);
     } else {
       brand.append(stateControls);
+      toolbar.querySelector(".display-control")!.before(speedControls);
       toolbar.append(stateStatus);
     }
     // A dialog outside the fullscreen target may have opened during the request.
@@ -602,25 +640,70 @@ async function main() {
     display.resize(scale);
   }
   new ResizeObserver(sizeScreen).observe(screenFrame);
-  window.addEventListener("resize", clearKeys);
+  window.addEventListener("resize", clearGameInput);
+
+  speedSelect.addEventListener("change", () => {
+    if (!speedOptions.has(speedSelect.value)) return;
+    selectedSpeed = speedSelect.value;
+    try { localStorage.setItem(speedPreference, selectedSpeed); } catch { /* Keep the live choice. */ }
+    speedButton.toggleAttribute("data-slow", Number(selectedSpeed) < 1);
+    updateSpeed();
+  });
+  speedButton.addEventListener("pointerdown", event => {
+    if (!running || !canFocusGame() || event.button !== 0) return;
+    event.preventDefault();
+    if (document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
+    speedButton.setPointerCapture(event.pointerId);
+    speedPointers.add(event.pointerId);
+    updateSpeed();
+  });
+  speedButton.addEventListener("contextmenu", event => event.preventDefault());
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    speedButton.addEventListener(type, event => {
+      if (speedPointers.delete(event.pointerId)) updateSpeed();
+    });
+  }
 
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && gameplayFullscreen && !help.open && !picker.open && !states.open) {
       exitFullscreen();
       return;
     }
-    if (!running || help.open || picker.open || states.open || document.activeElement !== canvas || !(event.code in bindings)
-      || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!running || !canFocusGame() || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = document.activeElement;
+    const speedShortcut = event.code === "KeyF" && (target === speedSelect
+      || !(target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))));
+    const speedActivation = target === speedButton && (event.code === "Enter" || event.code === "Space");
+    if (!event.shiftKey && (speedShortcut || speedActivation || speedKeys.has(event.code))) {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (target === speedSelect) canvas.focus({ preventScroll: true });
+        speedKeys.add(event.code);
+        updateSpeed();
+      }
+      return;
+    }
+    if ((target !== canvas && target !== speedButton) || !(event.code in bindings)
+      || (event.code === "Enter" && (target === speedButton || (event.repeat && !pressed.has(event.code))))) return;
     event.preventDefault();
     pressed.add(event.code);
     updateButtons();
   });
   window.addEventListener("keyup", (event) => {
+    if (speedKeys.delete(event.code)) {
+      event.preventDefault();
+      updateSpeed();
+    }
     if (!pressed.delete(event.code)) return;
     event.preventDefault();
     updateButtons();
   });
-  canvas.addEventListener("blur", clearKeys);
+  function clearGameInputOnFocusExit(event: FocusEvent) {
+    const next = event.relatedTarget;
+    if (next !== canvas && !(next instanceof Node && speedControls.contains(next))) clearGameInput();
+  }
+  canvas.addEventListener("blur", clearGameInputOnFocusExit);
+  speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
   for (const button of touchButtons) {
     button.addEventListener("pointerdown", (event) => {
       if (!running || help.open || states.open || (event.pointerType === "mouse" && event.button !== 0)) return;
@@ -654,12 +737,12 @@ async function main() {
         updateButtons();
       }
     });
-    button.addEventListener("blur", clearKeys);
+    button.addEventListener("blur", clearGameInput);
   }
   window.addEventListener("blur", clearKeys);
   draw();
   toggleDebug(false);
-  for (const control of [modelSelect, effectSelect, loadButton, settingsButton, fullscreenButton, soundButton, volume, enableAudio]) control.disabled = false;
+  for (const control of [modelSelect, effectSelect, speedSelect, loadButton, settingsButton, fullscreenButton, soundButton, volume, enableAudio]) control.disabled = false;
   refreshSound();
   refresh();
 }

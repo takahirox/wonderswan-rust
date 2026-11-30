@@ -17,6 +17,7 @@ export class Sound {
   private rateBias = 0;
   private outputRate = 1;
   private playing = false;
+  private suppressed = false;
   private attempt = 0;
   private failure = "";
   private level = 70;
@@ -160,6 +161,11 @@ export class Sound {
     this.clearQueue();
   }
   flush() { this.resetQueue(); }
+  setSuppressed(value: boolean) {
+    if (this.suppressed === value) return;
+    this.suppressed = value;
+    this.resetQueue();
+  }
 
   private stop() {
     this.resetQueue();
@@ -182,7 +188,8 @@ export class Sound {
   }
   private enqueue(samples: Float32Array, rate: number) {
     const context = this.context;
-    if (!this.playing || this.muted || this.failure || !context || context.state !== "running" || !samples.length) return;
+    if (!this.playing || this.muted || this.suppressed || this.failure
+      || !context || context.state !== "running" || !samples.length) return;
     const now = context.currentTime;
     // Audio completion precedes delivery of onended on a busy main thread.
     for (const [source, end] of this.sources) {
