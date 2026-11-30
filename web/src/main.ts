@@ -683,9 +683,12 @@ async function main() {
       }
       return;
     }
-    if ((target !== canvas && target !== speedButton) || !(event.code in bindings)
+    // Keep native selector navigation available until a gameplay letter is pressed.
+    const resumeFromSpeedSelect = target === speedSelect && playbackSpeed !== 1 && event.code.startsWith("Key");
+    if ((target !== canvas && target !== speedButton && !resumeFromSpeedSelect) || !(event.code in bindings)
       || (event.code === "Enter" && (target === speedButton || (event.repeat && !pressed.has(event.code))))) return;
     event.preventDefault();
+    if (resumeFromSpeedSelect && !event.repeat) canvas.focus({ preventScroll: true });
     pressed.add(event.code);
     updateButtons();
   });
