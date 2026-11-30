@@ -68,7 +68,7 @@ validation does not establish that deployment has happened.
 2. **Arrow keys or W A S D** select the X keypad; **Enter** is Start, and **Z/X**
    map to A/B. **I / L / K / J** select Y1 / Y2 / Y3 / Y4 independently.
    Click the screen to focus gameplay controls if needed.
-3. The toolbar above gameplay groups **Pause/Resume**, **Reset**, **Mute**,
+3. The toolbar above gameplay groups **Pause/Resume**, **Reset**, speed controls, **Mute**,
    **Volume**, **Display**, and **Fullscreen**. **Reset** reboots the loaded
    cartridge and keeps saved progress. Changing **Console** also reboots the
    cartridge and clears held input. Use **Enable audio** when the browser asks
@@ -76,8 +76,12 @@ validation does not establish that deployment has happened.
    that was playing resumes automatically when you return. If you chose
    **Pause**, use **Resume** to play again.
    **Fullscreen** shows the game picture and, on touch screens, the controller.
-   **Save state**, **Save**, **Load**, and **Exit fullscreen** sit above the
+   The speed controls, **Save state**, **Save**, **Load**, and **Exit fullscreen** sit above the
    picture. Use **Exit fullscreen** or Escape on a keyboard to return.
+   Hold **F** or the speed icon to apply the selected multiplier. With the icon
+   focused, hold **Space** or **Enter**. Audio is silent during the hold, and
+   releasing returns to 1× with your existing mute and volume settings. The
+   browser remembers your multiplier (default 2×). Fast speeds depend on the device.
 4. **Display** switches live, including while paused. **Clean** keeps exact
    nearest-neighbor pixels; **LCD Light** adds
    subtle native pixel cells, softness and weak persistence; **LCD Authentic**

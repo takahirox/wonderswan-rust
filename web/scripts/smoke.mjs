@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { romLibraryChecks } from './rom-library.mjs';
 import { saveStateChecks } from './save-states.mjs';
+import { installPlayerClock } from './player-clock.mjs';
 
 const base = process.env.WS_PREVIEW_URL ?? 'http://127.0.0.1:4173/wonderswan-rust/';
 const rom = fileURLToPath(new URL('../../fixtures/generated/keypad-horizontal.ws', import.meta.url));
@@ -16,7 +17,7 @@ const browser = await chromium.launch({ headless: true });
 let page = await browser.newPage({ viewport: { width:1280, height:800 } }); // fresh, unauthenticated context
 console.log(`Chromium ${browser.version()} (${process.platform} ${process.arch})`);
 // Observe genuine emulation progress: presentation no longer drives the CPU.
-function observeFrameProgress() {
+function observeFrameProgress(observeClock = false) {
   window.executedFrames=0;
   window.reboots=0;
   const wrap=result=>{
@@ -28,6 +29,13 @@ function observeFrameProgress() {
     exports.webmachine_change_model=(...args)=>{
       const ret=reboot(...args);window.reboots++;return ret;
     };
+    if (observeClock) {
+      const sync = exports.webmachine_sync_rtc;
+      exports.webmachine_sync_rtc = (machine, time) => {
+        window.lastRtcSync = time;
+        return sync(machine, time);
+      };
+    }
     return {...result,instance:{exports}};
   };
   const streaming=WebAssembly.instantiateStreaming.bind(WebAssembly);
@@ -151,9 +159,9 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       left: parseFloat(padding.paddingLeft), right: innerWidth - parseFloat(padding.paddingRight),
       top: parseFloat(padding.paddingTop), bottom: innerHeight - parseFloat(padding.paddingBottom),
     };
-    const management = [...document.querySelectorAll('.fullscreen-management button')].map(button => {
-      const box = button.getBoundingClientRect();
-      return { ...box.toJSON(), hit: button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+    const management = [...document.querySelectorAll('.fullscreen-management :is(button, select)')].map(control => {
+      const box = control.getBoundingClientRect();
+      return { id:control.id, ...box.toJSON(), hit: control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
     });
     return {
       image:rect('#screen'), frame:rect('#display'), effect:rect('#screen-effect'),
@@ -162,7 +170,7 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
         [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]),
       game:rect('#game'), player:rect('#player'), toolbar:rect('#controls'), cartridge:rect('.cartridge'),
       pause:rect('#pause'), reset:rect('#reset'),
-      toolbarIcons:[rect('#sound'), rect('#fullscreen')],
+      toolbarTargets:[rect('#sound'), rect('#fullscreen'), rect('#hold-speed'), rect('#speed-multiplier')],
       fullscreen:document.fullscreenElement?.id,
       xPad:rect('.x-pad'), yPad:rect('.y-pad'),
       touch:[...document.querySelectorAll('#touch-controls button')].map(button => {
@@ -208,21 +216,23 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     await session.detach();
     const exposed = nodes.filter(node => !node.ignored);
     const buttons = exposed.filter(node => node.role?.value === 'button').map(node => node.name.value);
-    assert.equal(buttons.length, kind === 'desktop' ? 4 : 15);
+    assert.equal(buttons.length, kind === 'desktop' ? 5 : 16);
     assert.ok(buttons.some(name => name.startsWith('Save state ')));
-    for (const name of ['Save', 'Load', 'Exit fullscreen']) assert.ok(buttons.includes(name), name);
-    assert.equal(exposed.some(node => ['heading','combobox','link','slider'].includes(node.role?.value)), false);
-    assert.equal(layout.management.length, 4);
+    for (const name of ['Save', 'Load', 'Hold to change speed', 'Exit fullscreen']) assert.ok(buttons.includes(name), name);
+    assert.deepEqual(exposed.filter(node => node.role?.value === 'combobox').map(node => node.name.value), ['Hold speed multiplier']);
+    assert.equal(exposed.some(node => ['heading','link','slider'].includes(node.role?.value)), false);
+    assert.equal(layout.management.length, 6);
     for (const [index, target] of layout.management.entries()) {
-      assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44);
+      assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44,
+        `${target.id} has a reachable 44×44 fullscreen hit target`);
       assert.ok(target.bottom < frame.top && touch.every(button => !overlaps(target, button)));
       assert.ok(layout.management.slice(index + 1).every(other => !overlaps(target, other)));
     }
     if (kind === 'desktop') assert.ok(touch.every(target => target.width === 0));
   } else {
     assert.ok(toolbar.bottom <= game.top, 'toolbar precedes gameplay');
-    assert.ok(layout.toolbarIcons.every(({width,height}) => width >= 44 && height >= 44),
-      'Mute and Fullscreen have 44×44 hit targets');
+    assert.ok(layout.toolbarTargets.every(({width,height}) => width >= 44 && height >= 44),
+      'Mute, Fullscreen and speed controls have 44×44 hit targets');
     if (insets) {
       const [width] = layout.viewport;
       assert.deepEqual([player.left, player.right], [insets.left, width - insets.right],
@@ -286,7 +296,8 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
   if (fullscreen && !scrolling) {
     assert.deepEqual(layout.fullscreenOverflow, [[0,0],[0,0]], 'fullscreen fits at the tested size');
   }
-  const management = ['#model','#pause','#reset','#load-rom','#fullscreen','#settings','#sound','#volume','#display-effect'];
+  const management = ['#model','#pause','#reset','#load-rom','#fullscreen','#settings','#sound','#volume','#display-effect',
+    '#hold-speed','#speed-multiplier'];
   for (const selector of fullscreen ? [] : management) {
     const box = await page.locator(selector).boundingBox();
     const viewport = page.viewportSize();
@@ -336,6 +347,124 @@ function checksum(bytes) {
   const sum = bytes.subarray(0,-2).reduce((sum, byte) => (sum + byte) & 0xffff, 0);
   bytes.writeUInt16LE(sum, bytes.length-2);
   return bytes;
+}
+async function speedKeyboardChecks() {
+  await page.addInitScript(installPlayerClock);
+  await page.addInitScript(observeFrameProgress, true);
+  const button = page.getByRole('button', { name:'Hold to change speed' });
+  const select = page.getByRole('combobox', { name:'Hold speed multiplier' });
+  const held = () => button.getAttribute('aria-pressed');
+  const advance = (from, to) => page.evaluate(([from, to]) => {
+    const before = window.executedFrames;
+    for (let ms = from; ms <= to; ms += 5) window.playerClock.step(ms);
+    assertSingleChain();
+    return window.executedFrames - before;
+
+    function assertSingleChain() {
+      if (window.playerClock.timers.size !== 1 || window.playerClock.frames.size !== 1) {
+        throw new Error('Expected one production timer and one presentation callback');
+      }
+    }
+  }, [from, to]);
+  async function insert() {
+    await page.locator('#rom').setInputFiles(rom);
+    await page.waitForFunction(() => document.querySelector('#rom-status').textContent === 'Running',
+      undefined, { polling:20 });
+    await page.locator('#screen').focus();
+  }
+
+  await page.goto(base);
+  await select.waitFor();
+  assert.equal(await select.inputValue(), '2');
+  assert.deepEqual(await select.locator('option').allTextContents(), ['0.25×','0.5×','0.75×','1.5×','2×','3×','4×','8×']);
+  await insert();
+  const beforeRtcSync = Date.now();
+  assert.equal(await advance(0, 200), 15, 'startup uses the native frame rate');
+  for (const [rate, expected] of [['0.5', 7], ['2', 30], ['4', 60]]) {
+    await select.selectOption(rate);
+    assert.equal(await held(), 'false');
+    assert.equal(await advance(205, 400), 15, 'selecting alone keeps normal speed');
+    await page.keyboard.down('f');
+    assert.equal(await held(), 'true');
+    assert.equal(await advance(0, 200), expected, `${rate}× follows the native frame duration`);
+    await page.keyboard.up('f');
+    assert.equal(await advance(0, 0), 0, 'release discards the previous rate’s budget');
+    assert.equal(await advance(5, 200), 15, 'release restores the native frame rate');
+  }
+  const rtcSync = await page.evaluate(() => window.lastRtcSync);
+  assert.ok(rtcSync >= beforeRtcSync && rtcSync <= Date.now(), 'RTC sync receives actual epoch milliseconds');
+
+  await select.selectOption('2');
+  await select.focus();
+  await page.keyboard.down('f');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'screen');
+  await select.focus();
+  await page.keyboard.press('4');
+  assert.equal(await select.inputValue(), '4', 'typing commits a multiplier through the native selector');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'screen', 'a committed change returns focus to gameplay');
+  assert.equal(await held(), 'true', 'selecting with the keyboard preserves the F hold');
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('Enter');
+  await advance(0, 80);
+  await expectInput(0, 2, 2);
+  assert.equal(await held(), 'true', 'guest direction and Start leave the F hold active');
+  await page.keyboard.up('Enter');
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('f');
+  assert.equal(await held(), 'false');
+  await page.keyboard.down('z');
+  await advance(0, 80);
+  await expectInput(0, 0, 4);
+  await page.keyboard.up('z');
+
+  await page.keyboard.down('f');
+  await select.selectOption('0.5');
+  assert.equal(await button.locator('.speed-slow').isVisible(), true);
+  assert.equal(await advance(0, 200), 7, 'an active multiplier change resets the budget');
+  const box = await button.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.keyboard.up('f');
+  assert.equal(await held(), 'true', 'releasing F leaves a mouse hold active');
+  await page.mouse.move(box.x + box.width + 10, box.y + box.height);
+  await page.keyboard.down('z');
+  await advance(205, 265);
+  await expectInput(0, 0, 4);
+  await page.keyboard.up('z');
+  await page.mouse.up();
+  assert.equal(await held(), 'false', 'pointer capture handles release outside the button');
+  for (const key of ['Space', 'Enter']) {
+    await button.focus();
+    await page.keyboard.down(key);
+    assert.equal(await held(), 'true');
+    await advance(0, 80);
+    await expectInput();
+    await page.keyboard.up(key);
+    assert.equal(await held(), 'false');
+  }
+
+  await page.locator('#save-state').click();
+  for (const cancel of [
+    () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
+    async () => { await visibility(true); await visibility(false); },
+    async () => { await page.locator('#pause').click(); await page.locator('#pause').click(); },
+    () => page.locator('#reset').click(),
+    () => page.locator('#load-state').click(),
+    async () => { await page.locator('#select-state').click(); await page.locator('#state-close').click(); },
+  ]) {
+    await page.keyboard.down('f');
+    assert.equal(await held(), 'true');
+    await cancel();
+    await page.keyboard.down('f');
+    assert.equal(await held(), 'false', 'a held key repeat cannot reactivate after cleanup');
+    await page.keyboard.up('f');
+  }
+  await page.reload();
+  await insert();
+  assert.equal(await select.inputValue(), '0.5');
+  assert.equal(await held(), 'false');
+  assert.equal(await advance(0, 200), 15, 'reload restores the choice and starts at 1×');
+  console.log('Hold speed: deterministic native, 0.5×, 2× and 4× pacing, wall-clock RTC, preference reload, keyboard/mouse overlap and lifecycle cleanup passed');
 }
 try {
   await page.goto(base);
@@ -793,13 +922,43 @@ try {
   assert.deepEqual(await controlGeometry(), playingGeometry, 'Resume leaves the player and gameplay targets in place');
   await page.locator('#pause').tap();
   if (await page.evaluate(() => document.fullscreenEnabled)) {
+    const speed = page.locator('#hold-speed');
+    await page.locator('#speed-multiplier').selectOption('3');
+    await page.keyboard.down('f');
+    assert.equal(await speed.getAttribute('aria-pressed'), 'true');
     await page.getByRole('button', { name:'Fullscreen', exact:true }).tap();
     await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
     await checkLayout({ kind:'portrait', fullscreen:true });
+    assert.equal(await speed.getAttribute('aria-pressed'), 'false');
+    await page.keyboard.up('f');
+    assert.equal(await page.locator('.fullscreen-management #speed-multiplier').inputValue(), '3');
+    const session = await mobile.newCDPSession(page);
+    const point = async (selector, id) => {
+      const box = await page.locator(selector).boundingBox();
+      return { x:box.x + box.width / 2, y:box.y + box.height / 2, id };
+    };
+    const dispatch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', {type, touchPoints});
+    const speedPoint = await point('#hold-speed', 1);
+    const aPoint = await point('[data-button="4"]', 2);
+    const picture = await page.locator('#screen').boundingBox();
+    await dispatch('touchStart', [speedPoint]);
+    await dispatch('touchStart', [speedPoint, aPoint]);
+    assert.equal(await speed.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('#screen').boundingBox(), picture, 'holding speed leaves the picture in place');
+    await expectInput(0, 0, 4);
+    await dispatch('touchCancel', []);
+    assert.equal(await speed.getAttribute('aria-pressed'), 'false');
+    await expectInput();
+    await dispatch('touchStart', [speedPoint]);
+    assert.equal(await speed.getAttribute('aria-pressed'), 'true');
+    await dispatch('touchEnd', []);
+    assert.equal(await speed.getAttribute('aria-pressed'), 'false');
+    await session.detach();
     await screenshot('mobile-portrait-horizontal-fullscreen', false);
     await checkIconButton('Exit fullscreen');
     await page.getByRole('button', { name:'Exit fullscreen', exact:true }).tap();
     await waitForFullscreenExit();
+    assert.equal(await page.locator('#controls #speed-multiplier').inputValue(), '3');
 
     for (const [trigger, dialog, close] of [
       ['settings', 'help', 'help-close'],
@@ -1247,6 +1406,9 @@ try {
   await mobile.close();
   await romLibraryChecks(browser,base,errors);
   await saveStateChecks(browser,base,errors);
+  page = await browser.newPage({ viewport:{ width:1280, height:800 } });
+  page.on('pageerror', error => errors.push(error.message));
+  await speedKeyboardChecks();
   assert.deepEqual(errors, []);
 
 } finally {
