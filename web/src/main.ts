@@ -648,6 +648,9 @@ async function main() {
     try { localStorage.setItem(speedPreference, selectedSpeed); } catch { /* Keep the live choice. */ }
     speedButton.toggleAttribute("data-slow", Number(selectedSpeed) < 1);
     updateSpeed();
+    if (document.activeElement === speedSelect && running && canFocusGame()) {
+      canvas.focus({ preventScroll: true });
+    }
   });
   speedButton.addEventListener("pointerdown", event => {
     if (!running || !canFocusGame() || event.button !== 0) return;
@@ -683,12 +686,9 @@ async function main() {
       }
       return;
     }
-    // Keep native selector navigation available until a gameplay letter is pressed.
-    const resumeFromSpeedSelect = target === speedSelect && playbackSpeed !== 1 && event.code.startsWith("Key");
-    if ((target !== canvas && target !== speedButton && !resumeFromSpeedSelect) || !(event.code in bindings)
+    if ((target !== canvas && target !== speedButton) || !(event.code in bindings)
       || (event.code === "Enter" && (target === speedButton || (event.repeat && !pressed.has(event.code))))) return;
     event.preventDefault();
-    if (resumeFromSpeedSelect && !event.repeat) canvas.focus({ preventScroll: true });
     pressed.add(event.code);
     updateButtons();
   });
