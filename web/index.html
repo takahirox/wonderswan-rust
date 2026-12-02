@@ -6,7 +6,9 @@
     <meta name="color-scheme" content="light" />
     <meta name="theme-color" content="#f7f7f3" />
     <title>wonderswan-rust · WonderSwan player</title>
-    <link rel="icon" href="data:," />
+    <link rel="manifest" href="%BASE_URL%app.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -208,6 +210,12 @@
             The player remembers a copy in this browser when storage is available.
             Pick it again under My cartridges, or choose Remove to delete the copy and keep your progress.
             Keep your original files. Clearing site data can erase ROM copies and progress.</p>
+          <h3>Installation and offline play</h3>
+          <p>Use your browser’s install action where available. On iPhone or iPad, use Add to Home Screen in the Share menu.
+            Open the player online first so the browser can finish saving it for offline play with local or remembered ROMs.
+            A downloaded update takes effect after all open player tabs and app windows close.</p>
+          <p>If the browser evicts cached player files, open the player online again.
+            The installed app may use separate storage on some devices. Export any save states you want to keep.</p>
           <h3>Keyboard</h3>
           <dl class="key-guide">
             <dt>X1 / X2 / X3 / X4</dt><dd>↑ / → / ↓ / ← or W / D / S / A</dd>
