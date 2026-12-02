@@ -760,3 +760,9 @@ function initialize() {
 }
 retryButton.addEventListener("click", initialize);
 initialize();
+
+if (import.meta.env.PROD && navigator.serviceWorker) {
+  const base = import.meta.env.BASE_URL;
+  void navigator.serviceWorker.register(`${base}service-worker.js`, { scope: base })
+    .catch(error => console.warn("Could not enable offline play:", error));
+}
