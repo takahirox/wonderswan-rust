@@ -5,6 +5,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, relative, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
@@ -124,6 +125,21 @@ async function openRelease(page, base, path, release) {
   }
 }
 
+async function waitForActivation(page, base, oldCache) {
+  const deadline = performance.now() + 15_000;
+  do {
+    // Evaluate and await each result before deciding whether to poll again.
+    const activated = await page.evaluate(async ({ base, oldCache }) => {
+      const registration = await navigator.serviceWorker.getRegistration(base);
+      return registration?.active?.state === 'activated' && !registration.waiting
+        && (oldCache === undefined || !(await caches.has(oldCache)));
+    }, { base, oldCache });
+    if (activated) return;
+    await delay(50);
+  } while (performance.now() < deadline);
+  assert.fail(`Timed out waiting for service worker activation${oldCache ? ' and obsolete cache removal' : ''}`);
+}
+
 async function requestUpdate(page, expected) {
   await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
@@ -192,7 +208,7 @@ try {
   context = await chromium.launchPersistentContext('', { channel: 'chromium' });
   page = await context.newPage();
   await page.goto(base);
-  await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
+  await waitForActivation(page, base);
   assert.deepEqual(await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
     return [registration.scope, registration.active.scriptURL, navigator.serviceWorker.controller];
@@ -263,10 +279,7 @@ try {
   await page.close();
   page = await context.newPage();
   await page.goto(new URL('/sibling/control', base).href);
-  await page.waitForFunction(async ({ base, oldCache }) => {
-    const registration = await navigator.serviceWorker.getRegistration(base);
-    return registration?.active?.state === 'activated' && !registration.waiting && !await caches.has(oldCache);
-  }, { base, oldCache });
+  await waitForActivation(page, base, oldCache);
   await openRelease(page, base, '', second);
   assert.equal(await page.evaluate(() => window.testRelease), 'updated');
   await chooseRemembered(page, color.name);
