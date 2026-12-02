@@ -22,7 +22,7 @@ export async function chooseRemembered(page, name, key) {
   await picker.getByRole('button', {name, exact:true, ...description}).click();
 }
 
-async function importFile(page, file) {
+export async function importFile(page, file) {
   const picker = await openCartridges(page);
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'), picker.getByRole('button', {name:'Open local ROM…'}).click(),

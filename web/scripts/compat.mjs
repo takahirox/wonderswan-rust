@@ -42,7 +42,7 @@ const probes = await Promise.all(['sram32-common','sram128-2003','eeprom128','ee
 }));
 const browser = await chromium.launch({ headless: true });
 console.log(`Chromium ${browser.version()} (${process.platform} ${process.arch})`);
-const context = await browser.newContext();
+const context = await browser.newContext({ serviceWorkers:'block' });
 let page = await context.newPage();
 const errors = [];
 const requests = [];

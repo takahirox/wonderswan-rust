@@ -14,7 +14,7 @@ const rom = fileURLToPath(new URL('../../fixtures/generated/keypad-horizontal.ws
 const verticalRom = fileURLToPath(new URL('../../fixtures/generated/keypad-vertical.ws', import.meta.url));
 const emptyRom = {name:'empty.ws',mimeType:'application/octet-stream',buffer:Buffer.alloc(0)};
 const browser = await chromium.launch({ headless: true });
-let page = await browser.newPage({ viewport: { width:1280, height:800 } }); // fresh, unauthenticated context
+let page = await browser.newPage({ viewport: { width:1280, height:800 }, serviceWorkers:'block' });
 console.log(`Chromium ${browser.version()} (${process.platform} ${process.arch})`);
 // Observe genuine emulation progress: presentation no longer drives the CPU.
 function observeFrameProgress(observeClock = false) {
@@ -777,7 +777,7 @@ try {
   console.log('Production base path, Wasm loading, local-only cartridges and no browser errors passed');
 
   // Isolated fault injection: no production network/service is modified.
-  const recovery = await browser.newContext({ viewport:{width:812,height:375}, isMobile:true, hasTouch:true });
+  const recovery = await browser.newContext({ viewport:{width:812,height:375}, isMobile:true, hasTouch:true, serviceWorkers:'block' });
   await recovery.addInitScript(observeFrameProgress);
   await recovery.addInitScript(() => localStorage.setItem('wonderswan:display:v1','clean'));
   page = await recovery.newPage();
@@ -895,7 +895,7 @@ try {
   await recovery.close();
   console.log('Wasm initialization/retry, failed local reads, cartridge preservation and asynchronous read/modal/background/reset/replacement races passed');
 
-  const mobile = await browser.newContext({ viewport:{width:375,height:812}, isMobile:true, hasTouch:true });
+  const mobile = await browser.newContext({ viewport:{width:375,height:812}, isMobile:true, hasTouch:true, serviceWorkers:'block' });
   await mobile.addInitScript(observeFrameProgress);
   await mobile.addInitScript(() => localStorage.setItem('wonderswan:display:v1','clean'));
   page = await mobile.newPage();
@@ -1406,7 +1406,7 @@ try {
   await mobile.close();
   await romLibraryChecks(browser,base,errors);
   await saveStateChecks(browser,base,errors);
-  page = await browser.newPage({ viewport:{ width:1280, height:800 } });
+  page = await browser.newPage({ viewport:{ width:1280, height:800 }, serviceWorkers:'block' });
   page.on('pageerror', error => errors.push(error.message));
   await speedKeyboardChecks();
   assert.deepEqual(errors, []);

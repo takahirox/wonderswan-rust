@@ -57,11 +57,26 @@ Public URL: **https://takahirox.github.io/wonderswan-rust/**. The new version be
 public after the existing `main` deployment workflow succeeds; local pre-merge
 validation does not establish that deployment has happened.
 
+### Installation and offline play
+
+Use the browser’s native install action in the address bar or menu where available.
+On iPhone or iPad, use **Share → Add to Home Screen** where supported. The player
+opens in a standalone window when launched as an installed app.
+
+Open the player online first and let the browser finish caching it. You can then
+reopen it offline and open local or remembered ROMs, with the built-in IPLs and
+browser-local saves. A downloaded update takes effect after all open player tabs
+and app windows close. Browser storage eviction or clearing site data can remove
+offline files and progress. Some platforms give the installed app separate storage.
+Keep your original ROM files and exported save states separately.
+
+### Controls and local ROMs
+
 1. In **Cartridge**, choose **Insert cartridge → Open local ROM…** and select a
    local `.ws` or `.wsc` file. The player remembers successfully loaded ROMs in
    this browser when storage is available. On a later visit, choose one under
    **My cartridges**. Use **Remove** beside a name to delete its browser copy and
-   keep your progress. Keep your original files separately. Private browsing,
+   keep your progress. Private browsing,
    browser storage limits, or clearing site data can erase ROM copies and progress.
    Cancelling or opening the already inserted ROM keeps its current state.
    Invalid files and failed reads preserve the current cartridge.
@@ -275,7 +290,12 @@ In a second terminal, from `web`:
 npx playwright install chromium
 npm run test:browser
 npm run test:compat
+npm run test:pwa
 ```
+
+The PWA test uses `web/dist` and builds one update in a temporary directory. It
+starts its own local server and uses Chromium with real service workers to check
+installation metadata, offline gameplay and saves, and the update lifecycle.
 
 Use `WS_PREVIEW_URL=http://127.0.0.1:4287/wonderswan-rust/ npm run test:browser`
 if preview is on port 4287. The smoke script opens a fresh Chromium context,
