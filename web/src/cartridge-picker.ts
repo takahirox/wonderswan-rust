@@ -62,7 +62,7 @@ export function cartridgePicker(
   function updateRetention() {
     const name = [...failures.values()].at(-1);
     retention.textContent = name
-      ? `Could not remember ${warningName(name)}. Allow or free browser storage, then reopen the original file to retry.`
+      ? `Could not remember ${warningName(name)}. Allow storage or free device space, then reopen the original file to retry.`
       : "";
     updateNotice();
   }

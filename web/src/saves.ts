@@ -44,11 +44,13 @@ export class Saves {
       localStorage.setItem(key, encoded);
       this.previous.set(key, encoded);
     } catch {
-      this.report(this.console
-        ? "Local console storage is unavailable or full. Keep this page open to retain console data."
-        : "Local save storage is unavailable or full. Keep this page open to retain the current save.");
+      this.report(writeWarning(this.console ? "console" : "save"));
     }
   }
+}
+
+function writeWarning(kind: string) {
+  return `Local ${kind} storage is unavailable or full. Keep this page open and free device space. The player will retry automatically.`;
 }
 
 // Version and physical model select the console slot, never a ROM identity.
@@ -81,7 +83,7 @@ export class RtcRecords {
     try {
       localStorage.setItem(key, encodeRtc(bytes));
     } catch {
-      this.report("Local clock storage is unavailable or full. Keep this page open to retain the clock.");
+      this.report(writeWarning("clock"));
     }
   }
 }

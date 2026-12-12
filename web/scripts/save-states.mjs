@@ -314,6 +314,58 @@ async function withPlayer(browser, base, errors, run, options) {
   } finally { await context.close(); }
 }
 
+async function persistenceChecks(page, rom) {
+  await page.addInitScript(() => {
+    window.storageCalls = [];
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: {
+      async persisted() {
+        window.storageCalls.push('persisted');
+        return window.persistenceMode === 'already';
+      },
+      async persist() {
+        window.storageCalls.push('persist');
+        if (window.persistenceMode === 'rejected') throw new Error('Persistence unavailable');
+        if (window.persistenceMode === 'pending') return new Promise(() => {});
+        return window.persistenceMode === 'granted';
+      },
+    } });
+  });
+  const calls = () => page.evaluate(() => window.storageCalls);
+  for (const mode of ['denied', 'granted', 'already', 'rejected', 'pending', 'unavailable']) {
+    await page.reload();
+    await page.locator('#load-rom:not(:disabled)').waitFor();
+    assert.deepEqual(await calls(), [], 'startup does not request persistence');
+    await page.evaluate(mode => {
+      window.persistenceMode = mode;
+      if (mode === 'unavailable') Object.defineProperty(navigator, 'storage', { value: undefined });
+    }, mode);
+    if (mode === 'denied') {
+      await localRom(page, rom);
+    } else {
+      await chooseRemembered(page, rom.name);
+      await status(page, '#rom-status', 'Running');
+    }
+    const expected = mode === 'unavailable' ? [] : mode === 'already' ? ['persisted'] : ['persisted', 'persist'];
+    assert.deepEqual(await calls(), expected, mode);
+    if (mode === 'granted') {
+      await picker(page);
+      await choices(page).click();
+      await clickLoad(page);
+    }
+    await clickSave(page);
+    assert.deepEqual(await calls(), expected, 'saving does not repeat the request');
+    if (mode === 'unavailable') {
+      // Expose only persist() at Save time to isolate the explicit save trigger.
+      await page.evaluate(() => Object.defineProperty(navigator, 'storage', { value: {
+        async persist() { window.storageCalls.push('persist'); return true; },
+      } }));
+      await clickSave(page);
+      assert.deepEqual(await calls(), ['persist']);
+    }
+  }
+  console.log('Best-effort persistence on local import, remembered reopen and explicit Save passed');
+}
+
 async function pickerChecks(page, horizontal, vertical) {
   const scope = `${saveSlot(horizontal)}:crystal`;
   const frame = () => page.locator('#screen').evaluate(canvas => canvas.toDataURL());
@@ -343,7 +395,8 @@ async function pickerChecks(page, horizontal, vertical) {
   // Database failure preserves ID, timestamp, and screenshot of the selected target.
   await page.evaluate(() => { window.stateNow += 1000; window.failStateWrite = true; });
   await page.locator('#save-state').click();
-  await status(page, '#state-status', 'aborted');
+  await status(page, '#state-status', 'Could not save state.');
+  assert.match(await page.locator('#state-status').textContent(), /free device space and retry/);
   assert.deepEqual(await history(page, 'list', scope), initial);
   await clickLoad(page);
   assert.equal(await frame(), firstFrame);
@@ -523,6 +576,7 @@ async function rtcLoadChecks(page, file) {
   assert.equal(await storedSave(), newerSave);
   await autosave();
   await status(page, '#notice', 'Local save storage is unavailable or full.');
+  assert.match(await page.locator('#notice').textContent(), /free device space.*retry automatically/);
   assert.equal(await storedSave(), newerSave);
   await autosave();
   assert.equal(await storedSave(), capturedSave);
@@ -610,7 +664,7 @@ async function fullscreenTouchChecks(page, rom) {
   assert.equal(await feedback.evaluate(element => getComputedStyle(element).pointerEvents), 'none');
   await page.evaluate(() => { window.failStateWrite = true; });
   await page.locator('#save-state').tap();
-  await status(page, '#state-status', 'aborted');
+  await status(page, '#state-status', 'Could not save state.');
   assert.ok(await feedback.isVisible());
   assert.deepEqual(await geometry(), gameplayGeometry);
   await start.tap();
@@ -625,6 +679,7 @@ export async function saveStateChecks(browser, base, errors) {
     fixture('keypad-horizontal'), fixture('keypad-vertical'), fixture('sram128-2003'),
     fixture('eeprom128'), fixture('internal-eeprom'),
   ]);
+  await withPlayer(browser, base, errors, page => persistenceChecks(page, horizontal));
   await withPlayer(browser, base, errors, page => pickerChecks(page, horizontal, vertical));
   await withPlayer(browser, base, errors, page => fullscreenChecks(page, horizontal));
   await withPlayer(browser, base, errors, page => rtcLoadChecks(page, rtc));
