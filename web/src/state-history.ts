@@ -46,10 +46,14 @@ export async function readState(scope: string, id: string): Promise<Uint8Array> 
 }
 
 export async function writeState(entry: StateEntry, bytes: Uint8Array) {
-  await transaction([metadata, snapshots], "readwrite", tx => {
-    tx.objectStore(metadata).put(entry);
-    tx.objectStore(snapshots).put(bytes, [entry.scope, entry.id]);
-  });
+  try {
+    await transaction([metadata, snapshots], "readwrite", tx => {
+      tx.objectStore(metadata).put(entry);
+      tx.objectStore(snapshots).put(bytes, [entry.scope, entry.id]);
+    });
+  } catch (cause) {
+    throw new Error("Could not save state. Allow browser storage or free device space and retry.", { cause });
+  }
 }
 
 export async function deleteState({ scope, id }: StateEntry) {
