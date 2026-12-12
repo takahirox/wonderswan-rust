@@ -37,6 +37,19 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+let persistenceRequested = false;
+async function requestPersistentStorage() {
+  if (persistenceRequested) return;
+  try {
+    const storage = navigator.storage;
+    if (!storage?.persist) return;
+    persistenceRequested = true;
+    if (!await storage.persisted?.()) await storage.persist();
+  } catch {
+    // Ordinary storage still works without eviction protection.
+  }
+}
+
 async function main() {
   retryButton.hidden = true;
   romStatus.textContent = "Loading WebAssembly…";
@@ -377,6 +390,7 @@ async function main() {
       verified = true;
       // An identical cartridge keeps its frame, playback state, and inserted name.
       if (key !== loaded?.key) load(name, bytes, key);
+      void requestPersistentStorage();
       if (entry) picker.clearProblem(entry.key);
       else void picker.remember(key, name, bytes);
       if (visibleRevision === visibilityRevision && canFocusGame() && document.activeElement === sourceFocus) focusGame();
@@ -485,6 +499,7 @@ async function main() {
     onBusy: refresh,
     maxBytes: max_snapshot_bytes(),
     async capture() {
+      void requestPersistentStorage();
       syncClock();
       const timestamp = Date.now();
       const bytes = machine.capture_snapshot();

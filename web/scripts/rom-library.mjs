@@ -376,7 +376,7 @@ export async function romLibraryChecks(browser, base, errors) {
       }
       await phone.getByRole('button',{name:'Insert cartridge',exact:true,description:/Could not remember/}).tap();
       await countRows(phone,0);
-      await textIncludes(phone,'#library-retention',`Could not remember ${failedName}. Allow or free browser storage`);
+      await textIncludes(phone,'#library-retention',`Could not remember ${failedName}. Allow storage or free device space`);
       await phone.keyboard.press('Escape');
       await phone.evaluate(() => Object.defineProperty(window,'indexedDB',window.originalIndexedDB));
     }
@@ -387,6 +387,7 @@ export async function romLibraryChecks(browser, base, errors) {
     const longName = `${'local-cartridge-'.repeat(15)}tail-name-end.wsc`;
     await importFile(phone,{...save,name:longName});
     await textIncludes(phone,'#cartridge-notice-message','Could not remember local-cartridge-');
+    await textIncludes(phone,'#cartridge-notice-message','free device space, then reopen the original file to retry');
     const saveWarning = phone.locator('#notice');
     assert.match(await saveWarning.textContent(),/local save could not be read/);
     await saveWarning.scrollIntoViewIfNeeded();
@@ -401,7 +402,7 @@ export async function romLibraryChecks(browser, base, errors) {
     await importFile(phone,second); await title(phone,second.name);
     await phone.setViewportSize({width:680,height:340});
     await openCartridges(phone); await countRows(phone,1);
-    await textIncludes(phone,'#library-retention','Allow or free browser storage');
+    await textIncludes(phone,'#library-retention','Allow storage or free device space');
     assert.ok(await phone.locator('#cartridge-list').evaluate(list => list.clientHeight >= 52));
     await picker.getByRole('button',{name:'Open local ROM…'}).tap({trial:true});
     await picker.getByRole('button',{name:`Remove ${second.name}`,exact:true}).tap();

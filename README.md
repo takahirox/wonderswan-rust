@@ -68,6 +68,13 @@ reopen it offline and open local or remembered ROMs, with the built-in IPLs and
 browser-local saves. A downloaded update takes effect after all open player tabs
 and app windows close. Browser storage eviction or clearing site data can remove
 offline files and progress. Some platforms give the installed app separate storage.
+
+When you open a local or remembered game or save a state, the player checks
+for persistent storage and requests it if needed, at most once per page load.
+If the browser grants permission, it may cover all projects on the same origin.
+This reduces the risk of automatic eviction of games, saves and preferences
+when space runs low. It cannot guarantee retention, free up device space,
+recover deleted data or prevent you from clearing site data.
 Keep your original ROM files and exported save states separately.
 
 ### Controls and local ROMs
@@ -310,7 +317,9 @@ with simulated safe areas, and 812×375 landscape with both game orientations.
 Both keypads and A/B/Start are observed through CPU-produced bit tiles, including
 combined presses.
 The suite simulates visibility and page lifecycle events, read failures, and API
-failures. It exercises actual fullscreen entry and exit in Chromium.
+failures. It stubs browser persistence decisions and checks that remembered
+games and save states still work after reload. It exercises actual fullscreen
+entry and exit in Chromium.
 Set `WS_SMOKE_SCREENSHOT=/tmp/wonderswan-playing.png` for a running-player screenshot.
 Set `WS_SMOKE_ARTIFACTS=/tmp/wonderswan-player` for desktop/mobile screenshots
 including empty, playing, Help, debug, and fullscreen states.
