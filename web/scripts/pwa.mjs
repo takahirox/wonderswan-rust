@@ -225,7 +225,10 @@ try {
   await page.close();
   page = await context.newPage();
   await openRelease(page, base, '', first);
-  await chooseRemembered(page, color.name);
+  assert.equal(await page.locator('#rom-title').textContent(), color.name);
+  assert.equal(await page.locator('#rom-status').textContent(), 'Paused');
+  await saved(page, 1);
+  await page.locator('#reset').click();
   await playColor(page, 2);
   await page.locator('#save-state').click();
   await page.locator('#state-status').getByText('Save state saved.', { exact: true }).waitFor();
@@ -244,6 +247,8 @@ try {
   await page.close();
   page = await context.newPage();
   await openRelease(page, base, 'index.html?offline=1', first);
+  assert.equal(await page.locator('#rom-title').textContent(), vertical.name);
+  assert.equal(await page.locator('#game').getAttribute('data-orientation'), 'vertical');
   await chooseRemembered(page, color.name);
   await playColor(page, 3);
   await loadState(page);
@@ -282,8 +287,8 @@ try {
   await waitForActivation(page, base, oldCache);
   await openRelease(page, base, '', second);
   assert.equal(await page.evaluate(() => window.testRelease), 'updated');
-  await chooseRemembered(page, color.name);
-  await playColor(page, 3);
+  assert.equal(await page.locator('#rom-title').textContent(), color.name);
+  await playColor(page, 2);
   await loadState(page);
   await saved(page, 2);
   assert.notEqual(await managedCache(page, base, second), oldCache);

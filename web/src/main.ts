@@ -1,4 +1,8 @@
-import { Saves, romIdentity, consoleKey, RtcRecords, rtcKey, orientationKey } from "./saves";
+import {
+  Saves, romIdentity, consoleKey, RtcRecords, rtcKey, orientationKey,
+  commitRewind, readSession, readCheckpoint, ResumeWriter,
+} from "./saves";
+import { RewindHistory } from "./rewind";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -18,6 +22,7 @@ const canvas = element<HTMLCanvasElement>("screen");
 const player = element<HTMLElement>("player");
 const toolbar = element("controls");
 const speedControls = element("speed-controls");
+const rewindButton = element<HTMLButtonElement>("hold-rewind");
 const speedButton = element<HTMLButtonElement>("hold-speed");
 const speedSelect = element<HTMLSelectElement>("speed-multiplier");
 const speedPreference = "wonderswan:speed:v1";
@@ -105,7 +110,9 @@ async function main() {
     status.classList.toggle("visually-hidden", !sound.hasWarning);
     enableAudio.hidden = !sound.needsUnlock;
   }
+  let initializing = true;
   function persist() {
+    if (initializing) return;
     syncClock();
     if (loaded) {
       saves.store(loaded.key, machine.save_data());
@@ -125,6 +132,29 @@ async function main() {
   let lastTime = 0;
   let elapsed = 0;
   let playbackSpeed = 1;
+  let rewind = new RewindHistory();
+  let previewTimer: number | undefined;
+  const rewindKeys = new Set<string>();
+  const rewindPointers = new Set<number>();
+  const sessionNotice = (text: string) => { element("session-notice").textContent = text; };
+  const writer = new ResumeWriter(sessionNotice);
+  let timeline = "";
+  function checkpoint() {
+    if (initializing || !loaded || loading || faulted || rewind.active || !timeline) return;
+    const time = Date.now();
+    machine.sync_rtc(time);
+    writer.save({
+      key: loaded.key, model: machine.model(), clock: rtcMode.value,
+      target: states.target, playing: wantsPlayback, timeline,
+    }, () => machine.capture_snapshot(), time);
+  }
+  function newTimeline() {
+    sessionNotice("");
+    rewind = new RewindHistory();
+    rewindButton.disabled = true;
+    timeline = crypto.randomUUID();
+    checkpoint();
+  }
   const speedKeys = new Set<string>();
   const speedPointers = new Set<number>();
   const speedOptions = new Set([...speedSelect.options].map(option => option.value));
@@ -167,14 +197,14 @@ async function main() {
     if (production !== null) clearTimeout(production);
     lastTime = performance.now();
     elapsed = 0;
-    production = running ? window.setTimeout(tick, 0) : null;
+    production = running && !rewind.active ? window.setTimeout(tick, 0) : null;
   }
   function updateSpeed() {
     const speed = speedKeys.size || speedPointers.size ? Number(selectedSpeed) : 1;
     if (speed === playbackSpeed) return;
     playbackSpeed = speed;
     speedButton.setAttribute("aria-pressed", String(speed !== 1));
-    sound.setSuppressed(speed !== 1);
+    sound.flush();
     // Start a fresh budget at the new rate, even if a production callback was pending.
     resetPacing();
   }
@@ -186,13 +216,108 @@ async function main() {
     speedPointers.clear();
     updateSpeed();
   }
+  // Both operations run synchronously. Keep a prepared copy of the live
+  // machine until native writes or the startup consistency check succeed.
+  function installChecked(bytes: Uint8Array, anchor: number, check: () => void) {
+    const live = machine.prepare_snapshot(machine.capture_snapshot());
+    try {
+      machine.apply_snapshot(machine.prepare_snapshot(bytes), anchor);
+    } catch (error) {
+      live.free();
+      throw error;
+    }
+    try {
+      machine.set_buttons(0);
+      check();
+    } catch (error) {
+      machine.apply_snapshot(live, Date.now());
+      throw error;
+    }
+    live.free();
+  }
+
+  function finishRewind(commit: boolean) {
+    rewindKeys.clear();
+    for (const id of rewindPointers) {
+      if (rewindButton.hasPointerCapture(id)) rewindButton.releasePointerCapture(id);
+    }
+    rewindPointers.clear();
+    if (!rewind.active) return;
+    window.clearTimeout(previewTimer);
+    sound.flush();
+    if (commit) {
+      const key = loaded!.key;
+      try {
+        syncClock();
+        installChecked(rewind.displayed, Date.now(), () => commitRewind(
+          saves.rewindRecord(key, machine.save_data()),
+          clocks.rewindRecord(rtcKey(key), machine.rtc_data()),
+          consoles.rewindRecord(consoleKey(machine.model()), machine.console_data()),
+        ));
+      } catch {
+        commit = false;
+        sessionNotice("Could not restore rewind progress. Kept the live game.");
+      }
+    }
+    rewind.finish(commit);
+    rewindButton.setAttribute("aria-pressed", "false");
+    clearGameInput();
+    display.resetHistory();
+    draw();
+    resetPacing();
+    refresh();
+    if (commit) {
+      sessionNotice("");
+      timeline = crypto.randomUUID();
+      checkpoint();
+    }
+  }
+
+  function previewRewind() {
+    const start = performance.now();
+    try {
+      const step = rewind.step();
+      if (!step) {
+        sound.flush();
+        return;
+      }
+      const candidate = machine.prepare_snapshot(rewind.displayed);
+      try {
+        display.resetHistory();
+        captureFrame(candidate.framebuffer());
+        display.present();
+      } finally { candidate.free(); }
+      sound.push(step.pcm, machine.sample_rate(), 1, step.duration);
+      previewTimer = window.setTimeout(previewRewind, Math.max(0, step.duration - (performance.now() - start)));
+    } catch {
+      finishRewind(false);
+      sessionNotice("Could not preview rewind. Kept the live game.");
+    }
+  }
+
+  function updateRewind() {
+    if (!rewindKeys.size && !rewindPointers.size) {
+      finishRewind(true);
+      return;
+    }
+    if (rewind.active) return;
+    clearGameInput();
+    clearSpeed();
+    sound.flush();
+    dirty = false;
+    if (production !== null) clearTimeout(production);
+    production = null;
+    rewindButton.setAttribute("aria-pressed", "true");
+    previewRewind();
+    refresh();
+  }
   function clearKeys() {
+    finishRewind(false);
     clearGameInput();
     clearSpeed();
   }
-  function captureFrame() {
+  function captureFrame(pixels = machine.framebuffer()) {
     framePending = false;
-    const pixels = machine.framebuffer();
     const rgba = pixels.buffer instanceof ArrayBuffer
       ? new Uint8ClampedArray(pixels.buffer, pixels.byteOffset, pixels.byteLength)
       : new Uint8ClampedArray(pixels);
@@ -230,13 +355,15 @@ async function main() {
     pauseButton.disabled = loaded === null || faulted || loading;
     resetButton.disabled = loaded === null || states.busy;
     pauseButton.textContent = running ? "Pause" : loaded ? "Resume" : "Play";
-    speedButton.disabled = !running;
-    for (const button of touchButtons) button.disabled = !running;
+    rewindButton.disabled = !rewind.available || loading || faulted || states.busy;
+    speedButton.disabled = !running || rewind.active;
+    for (const button of touchButtons) button.disabled = !running || rewind.active;
     states.refresh();
     updateDiagnostics();
     sizeScreen();
   }
   function syncPlayback() {
+    if (initializing) return;
     const canRun = wantsPlayback && loaded !== null && !loading && !faulted
       && !pageAway && !document.hidden && !help.open;
     if (running === canRun) {
@@ -291,8 +418,11 @@ async function main() {
       while (frames < 8 && performance.now() - time < 8) {
         const frameDuration = 1000 / machine.frame_rate();
         if (elapsed < frameDuration) break;
+        rewind.beforeFrame(machine);
         machine.run_frame();
-        sound.push(machine.audio_samples(), machine.sample_rate());
+        const samples = machine.audio_samples();
+        rewind.afterFrame(samples);
+        sound.push(samples, machine.sample_rate(), playbackSpeed);
         // LCD mixes each emulated frame into its history. Clean and CRT only
         // need the latest frame when the browser is about to present it.
         if (display.tracksHistory) captureFrame();
@@ -300,6 +430,7 @@ async function main() {
         elapsed -= frameDuration;
         frames++;
       }
+      if (frames && !states.busy) rewindButton.disabled = !rewind.available;
       dirty ||= frames > 0;
       const remaining = (1000 / machine.frame_rate() - elapsed) / playbackSpeed;
       production = window.setTimeout(tick, Math.max(0, Math.min(8, remaining - (performance.now() - time))));
@@ -352,6 +483,7 @@ async function main() {
     readRevision++; // Invalidate any in-flight file read.
     loading = false;
     wantsPlayback = false;
+    clearKeys();
     if (!running) persist();
     syncPlayback();
     errorStatus.textContent = "";
@@ -363,6 +495,7 @@ async function main() {
       restoreConsole();
       faulted = false;
       wantsPlayback = loaded !== null;
+      newTimeline();
       syncPlayback();
       if (running && !picker.open) focusGame();
     } catch (error) {
@@ -389,7 +522,10 @@ async function main() {
       if (entry && key !== entry.key) throw new Error("Saved ROM identity mismatch.");
       verified = true;
       // An identical cartridge keeps its frame, playback state, and inserted name.
-      if (key !== loaded?.key) load(name, bytes, key);
+      if (key !== loaded?.key) {
+        load(name, bytes, key);
+        newTimeline();
+      }
       void requestPersistentStorage();
       if (entry) picker.clearProblem(entry.key);
       else void picker.remember(key, name, bytes);
@@ -408,6 +544,7 @@ async function main() {
       if (revision === readRevision) {
         loading = false;
         syncPlayback();
+        checkpoint();
       }
     }
   }
@@ -424,8 +561,11 @@ async function main() {
   rtcMode.addEventListener("change", () => {
     if (!loaded || states.busy) return;
     persist();
+    clearKeys();
+    sound.flush();
     machine.configure_rtc(rtcMode.value);
     restoreClock();
+    newTimeline();
   });
   orientationSelect.addEventListener("change", () => {
     if (!loaded || loading || states.busy) return;
@@ -438,7 +578,8 @@ async function main() {
     if (framePending) captureFrame();
     sizeScreen();
   });
-  window.setInterval(() => { if (!pageAway && !document.hidden) persist(); }, 1000);
+  window.setInterval(() => { if (!pageAway && !document.hidden && !rewind.active) persist(); }, 1000);
+  window.setInterval(() => { if (running) checkpoint(); }, 5000);
   function suspendForDeparture() {
     visibilityRevision++;
     if (!running) {
@@ -446,13 +587,13 @@ async function main() {
       persist();
     }
     syncPlayback();
+    checkpoint();
   }
   window.addEventListener("pagehide", event => {
     pageAway = true;
     if (!event.persisted) {
       readRevision++;
       loading = false;
-      wantsPlayback = false;
     }
     suspendForDeparture();
   });
@@ -473,8 +614,10 @@ async function main() {
   resetButton.addEventListener("click", () => restart(machine.model()));
   pauseButton.addEventListener("click", () => {
     wantsPlayback = !wantsPlayback;
+    clearKeys();
     if (wantsPlayback) sound.unlock();
     syncPlayback();
+    checkpoint();
     if (running) canvas.focus({ preventScroll: true });
   });
   const picker = cartridgePicker(loadButton, () => {
@@ -489,13 +632,14 @@ async function main() {
     romInput.click();
   }, entry => {
     if (isRomIdentity(entry.key)) sound.unlock();
-    void readROM(entry.name, () => readCartridge(entry.key), entry);
+    void readROM(entry.name, async () => (await readCartridge(entry.key)).bytes, entry);
   });
   const states = statePicker({
     scope: () => loaded && !loading ? `${loaded.key}:${machine.model()}` : null,
-    canSave: () => !faulted,
+    canSave: () => !faulted && !rewind.active,
     onOpen: clearKeys,
-    onLoad: clearSpeed,
+    onLoad: clearKeys,
+    onSelection: checkpoint,
     onBusy: refresh,
     maxBytes: max_snapshot_bytes(),
     async capture() {
@@ -525,6 +669,7 @@ async function main() {
       errorStatus.textContent = "";
       dirty = false;
       draw();
+      newTimeline();
       resetPacing();
       syncPlayback();
       if (running && canFocusGame()) canvas.focus({ preventScroll: true });
@@ -544,6 +689,7 @@ async function main() {
     return !pageAway && !document.hidden && !help.open && !picker.open && !states.open;
   }
   settingsButton.addEventListener("click", () => {
+    clearKeys();
     help.showModal();
     syncPlayback();
   });
@@ -667,8 +813,25 @@ async function main() {
       canvas.focus({ preventScroll: true });
     }
   });
+  rewindButton.addEventListener("pointerdown", event => {
+    if (rewindButton.disabled || !canFocusGame() || event.button !== 0) return;
+    event.preventDefault();
+    canvas.focus({ preventScroll: true });
+    rewindButton.setPointerCapture(event.pointerId);
+    rewindPointers.add(event.pointerId);
+    updateRewind();
+  });
+  rewindButton.addEventListener("contextmenu", event => event.preventDefault());
+  rewindButton.addEventListener("pointerup", event => {
+    if (rewindPointers.delete(event.pointerId)) updateRewind();
+  });
+  for (const type of ["pointercancel", "lostpointercapture"] as const) {
+    rewindButton.addEventListener(type, event => {
+      if (rewindPointers.has(event.pointerId)) clearKeys();
+    });
+  }
   speedButton.addEventListener("pointerdown", event => {
-    if (!running || !canFocusGame() || event.button !== 0) return;
+    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return;
     event.preventDefault();
     if (document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
     speedButton.setPointerCapture(event.pointerId);
@@ -687,10 +850,22 @@ async function main() {
       exitFullscreen();
       return;
     }
-    if (!running || !canFocusGame() || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!canFocusGame() || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = document.activeElement;
-    const speedShortcut = event.code === "KeyF" && (target === speedSelect
-      || !(target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))));
+    const shortcut = target === speedSelect
+      || !(target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select")));
+    const rewindActivation = target === rewindButton && (event.code === "Enter" || event.code === "Space");
+    if (!rewindButton.disabled && !event.shiftKey && ((event.code === "KeyR" && shortcut) || rewindActivation)) {
+      event.preventDefault();
+      if (!event.repeat) {
+        if (target === speedSelect || target === speedButton) canvas.focus({ preventScroll: true });
+        rewindKeys.add(event.code);
+        updateRewind();
+      }
+      return;
+    }
+    if (!running || rewind.active) return;
+    const speedShortcut = event.code === "KeyF" && shortcut;
     const speedActivation = target === speedButton && (event.code === "Enter" || event.code === "Space");
     if (!event.shiftKey && (speedShortcut || speedActivation || speedKeys.has(event.code))) {
       event.preventDefault();
@@ -701,13 +876,17 @@ async function main() {
       }
       return;
     }
-    if ((target !== canvas && target !== speedButton) || !(event.code in bindings)
-      || (event.code === "Enter" && (target === speedButton || (event.repeat && !pressed.has(event.code))))) return;
+    if ((target !== canvas && target !== speedButton && target !== rewindButton) || !(event.code in bindings)
+      || (event.code === "Enter" && (target !== canvas || (event.repeat && !pressed.has(event.code))))) return;
     event.preventDefault();
     pressed.add(event.code);
     updateButtons();
   });
   window.addEventListener("keyup", (event) => {
+    if (rewindKeys.delete(event.code)) {
+      event.preventDefault();
+      updateRewind();
+    }
     if (speedKeys.delete(event.code)) {
       event.preventDefault();
       updateSpeed();
@@ -718,7 +897,10 @@ async function main() {
   });
   function clearGameInputOnFocusExit(event: FocusEvent) {
     const next = event.relatedTarget;
-    if (next !== canvas && !(next instanceof Node && speedControls.contains(next))) clearGameInput();
+    if (next !== canvas && !(next instanceof Node && speedControls.contains(next))) {
+      clearGameInput();
+      finishRewind(false);
+    }
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
@@ -758,11 +940,52 @@ async function main() {
     button.addEventListener("blur", clearGameInput);
   }
   window.addEventListener("blur", clearKeys);
+
+  async function reopen() {
+    try {
+      const session = readSession();
+      if (!session) return;
+      const { bytes, name } = await readCartridge(session.key);
+      if (await romIdentity(bytes) !== session.key) throw new Error("ROM identity mismatch.");
+      machine.change_model(session.model);
+      restoreConsole();
+      rtcMode.value = session.clock;
+      load(name, bytes, session.key);
+      wantsPlayback = session.playing;
+      timeline = session.timeline;
+      if (session.target) {
+        try { await states.restoreTarget(session.target); }
+        catch { sessionNotice("Saved target unavailable. New state selected."); }
+      }
+      try {
+        const saved = await readCheckpoint(timeline);
+        // Compare both clocks at the same wall time. Resume preserves time
+        // away and in-flight commands, while explicit loads rebase to now.
+        const now = Date.now();
+        machine.sync_rtc(now);
+        const native = () => [machine.save_data(), machine.console_data(), machine.rtc_data()];
+        const current = native();
+        installChecked(saved.bytes, saved.time, () => {
+          machine.sync_rtc(now);
+          if (native().some((data, i) => data.length !== current[i].length
+            || data.some((byte, j) => byte !== current[i][j]))) throw new Error("Native data changed.");
+        });
+      } catch {
+        sessionNotice("Could not resume the checkpoint. Opened the game with current save data.");
+        timeline = crypto.randomUUID();
+      }
+    } catch {
+      sessionNotice("Last game unavailable. Insert a cartridge to play.");
+    }
+  }
+  await reopen();
+  initializing = false;
+  display.resetHistory();
   draw();
   toggleDebug(false);
   for (const control of [modelSelect, effectSelect, speedSelect, loadButton, settingsButton, fullscreenButton, soundButton, volume, enableAudio]) control.disabled = false;
   refreshSound();
-  refresh();
+  syncPlayback();
 }
 
 function initialize() {

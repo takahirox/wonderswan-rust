@@ -62,3 +62,11 @@ export async function deleteState({ scope, id }: StateEntry) {
     tx.objectStore(snapshots).delete([scope, id]);
   });
 }
+
+export async function stateTarget(scope: string, id: string): Promise<StateEntry | undefined> {
+  const [entry, body] = await transaction([metadata, snapshots], "readonly", tx => [
+    tx.objectStore(metadata).get([scope, id]), tx.objectStore(snapshots).getKey([scope, id]),
+  ]);
+  if (body.result && entry.result?.scope === scope && entry.result.id === id
+    && Number.isFinite(new Date(entry.result.timestamp).getTime())) return entry.result;
+}
