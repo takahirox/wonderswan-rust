@@ -52,9 +52,6 @@ page.on('request', r => requests.push(r.url()));
 const observeAudio = () => {
   window.audioProbe = { buffers:0, nonzero:0, active:0, peak:0, contexts:0, resumes:0, suspends:0,
     activations:[], chooserResumes:[], readResumes:[], lastBuffer:null };
-  let clicking = false;
-  document.addEventListener('click', event => { clicking = event.isTrusted; }, true);
-  window.addEventListener('click', () => { clicking = false; });
   const choose = HTMLInputElement.prototype.click;
   HTMLInputElement.prototype.click = function() {
     if (this.type === 'file') window.audioProbe.chooserResumes.push(window.audioProbe.resumes);
@@ -74,7 +71,9 @@ const observeAudio = () => {
     }
     resume() {
       window.audioProbe.resumes++;
-      window.audioProbe.activations.push(clicking && navigator.userActivation.isActive);
+      // Chromium exposes the event being dispatched, even inside a nested call.
+      const gesture = window.event;
+      window.audioProbe.activations.push(gesture?.isTrusted && navigator.userActivation.isActive ? gesture.type : null);
       if (window.audioMode === 'reject') return Promise.reject(new Error('simulated resume rejection'));
       if (window.audioMode === 'suspended') return Promise.resolve();
       if (window.audioMode === 'pending') return new Promise(resolve => {
@@ -185,7 +184,7 @@ try {
   assert.equal(await page.locator('#volume').inputValue(),'70');
   assert.match(await page.locator('#sound-status').textContent(),/Start a game/);
   assert.equal(await page.locator('#sound-status.visually-hidden').count(),1,'ordinary sound status uses no layout space');
-  assert.equal(await page.locator('#enable-audio').isVisible(),false,'no extra unlock action before game start');
+  assert.equal(await page.locator('.sound-controls button').count(),1);
   assert.equal(await page.evaluate(() => window.audioProbe.contexts),0,'no context on page load');
   assert.equal(await page.getByRole('slider',{name:'Volume',exact:true}).count(),1);
   const count = requests.length;
@@ -223,7 +222,7 @@ try {
   await page.waitForFunction(() => window.audioProbe.nonzero > 3);
   assert.equal(await page.locator('#sound').getAttribute('aria-pressed'),'false');
   assert.match(await page.locator('#sound-status').textContent(),/Audio ready/);
-  assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),true,'Load ROM resumes in its trusted click');
+  assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),'click','Load ROM resumes in its trusted click');
   assert.ok(await page.evaluate(() => window.audioProbe.chooserResumes[0] > 0),'resume precedes file chooser');
   assert.ok(await page.evaluate(() => window.audioProbe.readResumes[0] > 0),'resume precedes file read');
   async function level(value) {
@@ -313,7 +312,7 @@ try {
   for (let i=0; i<5; i++) {
     await page.locator('#sound').click();
     assert.equal(await page.evaluate(() => window.audioProbe.active),0);
-    assert.doesNotMatch(await page.locator('#sound-status').textContent(),/Tap Enable audio/,'muted guidance uses the visible control');
+    assert.match(await page.locator('#sound-status').textContent(),/^Muted/);
     await page.locator('#sound').click();
   }
   await pause();
@@ -350,7 +349,7 @@ try {
   assert.equal(await page.locator('#rom-status').textContent(),'Running','audio failure must not stop CPU/video');
   await page.evaluate(original => { AudioContext.prototype.createBuffer = original; },createBuffer);
   const beforeRecovery = await page.evaluate(() => window.audioProbe.buffers);
-  await page.locator('#enable-audio').click();
+  await page.locator('#screen').click();
   await page.waitForFunction(before => window.audioProbe.buffers > before,beforeRecovery);
   await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
   assert.equal(await page.evaluate(() => window.audioProbe.active),0);
@@ -371,11 +370,13 @@ try {
     Storage.prototype.setItem = () => { throw new DOMException('test storage unavailable','QuotaExceededError'); };
   });
   const original = page;page = await unavailable.newPage();page.on('pageerror',e => errors.push(e.message));
-  await page.goto(base);await ready();await load(probes[0]);await pause();
-  assert.match(await page.locator('#notice').textContent(),/storage is unavailable/);
-  await page.locator('#enable-audio').click();
+  await page.goto(base);await ready();await load(probes[0]);
+  await page.locator('#screen').click();
   await page.waitForFunction(() => document.querySelector('#sound-status').textContent.includes('Audio unavailable'));
   assert.equal(await page.locator('#sound').getAttribute('aria-pressed'),'false');
+  assert.equal(await page.locator('#rom-status').textContent(),'Running');
+  await pause();
+  assert.match(await page.locator('#notice').textContent(),/storage is unavailable/);
   await unavailable.close();page = original;
 
   // Isolated contexts exercise policies deterministically; native Chromium output
@@ -399,23 +400,25 @@ try {
     await page.goto(base);await ready();await load(probes[0]);
     assert.equal(await page.locator('#rom-status').textContent(),'Running');
     assert.equal(await page.locator('#error').textContent(),'');
-    assert.equal(await page.locator('#enable-audio').isVisible(),true);
+    assert.equal(await page.locator('.feedback button:not(#retry)').count(),0,'no audio recovery control');
     await expectMuteState(false);
     assert.doesNotMatch(await page.locator('#sound-status').textContent(),/Audio ready|Sound playing/);
     if (mode === 'reject') {
-      await page.waitForFunction(() => /Enable audio/.test(document.querySelector('#sound-status').textContent));
+      await page.waitForFunction(() => /could not resume/.test(document.querySelector('#sound-status').textContent));
       const game = await page.locator('#game').boundingBox();
       assert.ok(game.y >= 0 && game.y + game.height <= 375, 'focus reveals the landscape picture and controls');
-      // The toolbar now takes the first row. Recovery follows gameplay and is
-      // reached by normal page scrolling on short phones.
-      await page.locator('#enable-audio').scrollIntoViewIfNeeded();
-      for (const selector of ['#sound-status','#enable-audio']) {
-        const box = await page.locator(selector).boundingBox();
-        assert.ok(box && box.height > 0 && box.width > 0 && box.y >= 0 && box.y + box.height <= 375
-          && box.x >= 0 && box.x + box.width <= 812,`${selector} is reachable in landscape`);
-      }
-    }
-    if (mode === 'pending') {
+      await page.locator('#fullscreen').tap();
+      await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
+      await page.evaluate(() => { window.audioMode = ''; });
+      await page.locator('[data-button="4"]').tap();
+      assert.equal(await page.evaluate(() => window.audioProbe.activations.at(-1)),'pointerup');
+      assert.equal(await page.locator('.is-pressed').count(),0);
+    } else if (mode === 'pending') {
+      await page.locator('#screen').focus();
+      await page.keyboard.down('z');
+      await page.keyboard.down('z');
+      await page.keyboard.up('z');
+      assert.equal(await page.evaluate(() => window.audioProbe.resumes),1,'one pending resume across load and input');
       await pause();
       await page.evaluate(async () => { window.audioMode = ''; await window.releaseAudio(); });
       await page.waitForFunction(() => window.audioContext.state === 'suspended');
@@ -423,7 +426,8 @@ try {
       await page.locator('#pause').click();
     } else {
       await page.evaluate(() => { window.audioMode = ''; });
-      await page.locator('#enable-audio').click();
+      await page.locator('#screen').click();
+      assert.equal(await page.evaluate(() => window.audioProbe.activations.at(-1)),'pointerdown');
     }
     await page.waitForFunction(() => window.audioProbe.nonzero > 3);
     assert.match(await page.locator('#sound-status').textContent(),/Audio ready/);
@@ -432,19 +436,21 @@ try {
     await page.waitForFunction(() => document.querySelector('#sound-status').textContent.includes('Audio suspended'));
     assert.equal(await page.evaluate(() => window.audioProbe.active),0,'external suspension clears queued buffers');
     const before = await page.evaluate(() => window.audioProbe.buffers);
-    await page.locator('#enable-audio').click();
+    await page.keyboard.down('f');
+    assert.equal(await page.locator('#hold-speed').getAttribute('aria-pressed'),'true');
+    await page.keyboard.up('f');
     await page.waitForFunction(before => window.audioProbe.buffers > before,before);
     await policy.close();
   }
   page = originalPage;
-  console.log('Simulated suspended/resolved, rejected, pending/late and creation-failed audio; explicit retry and external suspension recovery passed');
+  console.log('Simulated suspension, rejection, pending/late resume and creation failure; screen, fullscreen touch and speed recovery passed');
 
   const fresh = await browser.newContext();
   await fresh.addInitScript(observeAudio);
   page = await fresh.newPage();page.on('pageerror',e => errors.push(e.message));
   await page.goto(base);await ready();
   await load(probes[0]);
-  assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),true,'Load ROM resumes from trusted click');
+  assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),'click','Load ROM resumes from trusted click');
   assert.ok(await page.evaluate(() => window.audioProbe.chooserResumes[0] > 0),'resume precedes file chooser');
   assert.ok(await page.evaluate(() => window.audioProbe.readResumes[0] > 0),'resume precedes local file read');
   await page.waitForFunction(() => window.audioProbe.nonzero > 3);
@@ -453,6 +459,16 @@ try {
   assert.equal(await page.locator('#volume').inputValue(),'31');
   assert.equal(await page.locator('#sound').getAttribute('aria-pressed'),'false','on preference survives reload');
   assert.equal(await page.evaluate(() => window.audioProbe.contexts),0);
+  await display();
+  await page.locator('#screen').focus();
+  await page.keyboard.down('z');
+  assert.equal(await page.locator('[data-button="4"].is-pressed').count(),1,'first key still presses A');
+  await page.keyboard.up('z');
+  assert.equal(await page.locator('.is-pressed').count(),0);
+  await page.waitForFunction(() => window.audioProbe.nonzero > 3);
+  assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),'keydown');
+  assert.ok(Math.abs(await page.evaluate(() => window.outputGain.gain.value)-0.31)<0.001);
+  await page.reload();await ready();
   // Mute before any context exists, including starting/restarting a cartridge.
   await page.locator('#sound').click();
   await load(probes[0]);
@@ -571,7 +587,7 @@ try {
       await page.locator('#open-local-rom').click();
       await (await chooser).setFiles({name:`${name}.ws`,mimeType:'application/octet-stream',buffer:bytes});
       await greenSound();await soundBuffer(path,0);
-      assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),true);
+      assert.equal(await page.evaluate(() => window.audioProbe.activations[0]),'click');
       await page.locator('#volume').fill('35');await page.waitForTimeout(150);
       assert.ok(Math.abs(await page.evaluate(() => window.outputGain.gain.value)-0.35)<0.001);
       const ratio = await page.evaluate(() => {

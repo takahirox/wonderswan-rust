@@ -94,9 +94,8 @@ Keep your original ROM files and exported save states separately.
 3. The toolbar above gameplay groups **Pause/Resume**, **Reset**, rewind, speed, **Mute**,
    **Volume**, **Display**, and **Fullscreen**. **Reset** reboots the loaded
    cartridge and keeps saved progress. Changing **Console** also reboots the
-   cartridge and clears held input. Use **Enable audio** when the browser asks
-   for another gesture. Leaving the tab suspends gameplay and sound. A game
-   that was playing resumes automatically when you return. If you chose
+   cartridge and clears held input. Leaving the tab suspends gameplay and sound.
+   A game that was playing resumes automatically when you return. If you chose
    **Pause**, use **Resume** to play again.
    **Fullscreen** shows the game picture and, on touch screens, the controller.
    Rewind, speed, **Save state**, **Save**, **Load**, and **Exit fullscreen** sit above the
@@ -166,8 +165,8 @@ closing the page clears rewind history.
 
 When you return, including offline, the player tries to reopen the last
 remembered cartridge with its console, clock setting, orientation, Play/Pause
-choice and selected save target. Use **Enable audio** if the browser waits
-for a gesture. A separate automatic checkpoint updates about every five seconds
+choice and selected save target. Playback may resume silently until you interact
+with the game. A separate automatic checkpoint updates about every five seconds
 during play, on session changes and when leaving the page. Abrupt termination
 can lose recent play. If the checkpoint is unusable or conflicts with native
 saves, the player opens the game with available native progress. If the ROM is
@@ -215,10 +214,9 @@ word zero under a conservative emulator policy; nonzero ERASE, bulk commands
 and exact programming timing remain hardware gaps. There is no settings editor.
 See the [console behavior and core/Wasm API](docs/hardware-subset.md#internal-eeprom-transfers-retention-and-api).
 
-Sound defaults to **on at 70%** after choosing a cartridge;
-there is no audible autoplay on page load. Browser autoplay restrictions may keep
-audio suspended: use **Enable audio** to retry directly. The status describes the
-actual browser audio state; an audio-ready cartridge can still be silent.
+Sound defaults to **on at 70%**. If the browser blocks sound, the player
+tries again when you tap or click the game screen, use a game button, or
+press a gameplay key. Some cartridges are silent even when audio is ready.
 **Mute / Unmute** preserves the slider
 level, and the labeled **Volume** slider adjusts output immediately from 0–100%
 (100% is unity gain). At 0% output is silent; raising the slider restores its level
@@ -362,8 +360,9 @@ The compatibility suite loads each original SRAM/EEPROM probe through the file
 picker, checks background/sprite colors, SHA-256 save isolation, reload/reopen,
 reset/model/pause preservation, and real Web Audio sample buffers and bounded
 sources at every speed and in reverse. It checks default-on activation before
-the local file chooser/read,
-measures live output gain at 0%, 35% and 100%, and covers mute/volume persistence,
+the local file chooser and read, recovery through screen clicks and fullscreen
+touch input, and keyboard activation after automatic resume. It measures live
+output gain at 0%, 35% and 100%, and covers mute/volume persistence,
 keyboard/touch controls, denied/malformed preference storage, corrupt saves and
 unavailable audio. Suspended, rejected and pending resumes, creation/playback
 failures, and visibility/pagehide are simulated; sample buffers and analyser
