@@ -98,7 +98,6 @@ async function main() {
   restoreConsole();
   const soundButton = element<HTMLButtonElement>("sound");
   const volume = element<HTMLInputElement>("volume");
-  const enableAudio = element<HTMLButtonElement>("enable-audio");
   const sound = new Sound(refreshSound);
   function refreshSound() {
     soundButton.setAttribute("aria-pressed", String(sound.muted));
@@ -108,7 +107,6 @@ async function main() {
     const status = element("sound-status");
     status.textContent = sound.status;
     status.classList.toggle("visually-hidden", !sound.hasWarning);
-    enableAudio.hidden = !sound.needsUnlock;
   }
   let initializing = true;
   function persist() {
@@ -552,7 +550,6 @@ async function main() {
     sound.setMuted(!sound.muted);
     if (!sound.muted) sound.unlock();
   });
-  enableAudio.addEventListener("click", () => sound.unlock());
   volume.addEventListener("input", () => {
     sound.setVolume(Number(volume.value));
     // Raising the level does not override an explicit mute preference.
@@ -803,8 +800,21 @@ async function main() {
   new ResizeObserver(sizeScreen).observe(screenFrame);
   window.addEventListener("resize", clearGameInput);
 
-  speedSelect.addEventListener("change", () => {
+  function unlockGameAudio(event: Event) {
+    if (event.isTrusted && running && canFocusGame() && sound.needsUnlock) sound.unlock();
+  }
+  // Mouse presses grant activation on down, touch and pen on release.
+  for (const control of [screenFrame, ...touchButtons, speedButton, rewindButton]) {
+    control.addEventListener("pointerdown", event => {
+      if (event.pointerType === "mouse" && event.button === 0) unlockGameAudio(event);
+    });
+    control.addEventListener("pointerup", event => {
+      if (event.pointerType !== "mouse" && event.button === 0) unlockGameAudio(event);
+    });
+  }
+  speedSelect.addEventListener("change", event => {
     if (!speedOptions.has(speedSelect.value)) return;
+    unlockGameAudio(event);
     selectedSpeed = speedSelect.value;
     try { localStorage.setItem(speedPreference, selectedSpeed); } catch { /* Keep the live choice. */ }
     speedButton.toggleAttribute("data-slow", Number(selectedSpeed) < 1);
@@ -858,6 +868,7 @@ async function main() {
     if (!rewindButton.disabled && !event.shiftKey && ((event.code === "KeyR" && shortcut) || rewindActivation)) {
       event.preventDefault();
       if (!event.repeat) {
+        unlockGameAudio(event);
         if (target === speedSelect || target === speedButton) canvas.focus({ preventScroll: true });
         rewindKeys.add(event.code);
         updateRewind();
@@ -870,6 +881,7 @@ async function main() {
     if (!event.shiftKey && (speedShortcut || speedActivation || speedKeys.has(event.code))) {
       event.preventDefault();
       if (!event.repeat) {
+        unlockGameAudio(event);
         if (target === speedSelect) canvas.focus({ preventScroll: true });
         speedKeys.add(event.code);
         updateSpeed();
@@ -879,6 +891,7 @@ async function main() {
     if ((target !== canvas && target !== speedButton && target !== rewindButton) || !(event.code in bindings)
       || (event.code === "Enter" && (target !== canvas || (event.repeat && !pressed.has(event.code))))) return;
     event.preventDefault();
+    if (!event.repeat) unlockGameAudio(event);
     pressed.add(event.code);
     updateButtons();
   });
@@ -926,6 +939,7 @@ async function main() {
     button.addEventListener("keydown", (event) => {
       if (running && !help.open && !states.open && (event.code === "Space" || event.code === "Enter")) {
         event.preventDefault();
+        if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) unlockGameAudio(event);
         activated.set(event.code, button);
         updateButtons();
       }
@@ -983,7 +997,7 @@ async function main() {
   display.resetHistory();
   draw();
   toggleDebug(false);
-  for (const control of [modelSelect, effectSelect, speedSelect, loadButton, settingsButton, fullscreenButton, soundButton, volume, enableAudio]) control.disabled = false;
+  for (const control of [modelSelect, effectSelect, speedSelect, loadButton, settingsButton, fullscreenButton, soundButton, volume]) control.disabled = false;
   refreshSound();
   syncPlayback();
 }

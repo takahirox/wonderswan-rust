@@ -112,12 +112,11 @@ RAM observations for native tests/Debug tooling:
 For browser checks, build Wasm/frontend, start Vite preview, then run
 `npm run test:compat` from `web` (set `WS_PREVIEW_URL` if needed). The suite selects
 these files locally; it does not fetch/upload ROM or save data. To try manually,
-choose **Load ROM** and select a generated image; sound defaults to on after
-this interaction. Use **Enable audio** if browser policy requires a retry, and
-adjust **Volume** or **Mute**.
-Reload and reselect the same cartridge to continue its saved boot count; ROMs
-are deliberately not cached automatically. Native tests check save bytes; the
-browser suite checks the actual localStorage slots and Web Audio buffers.
+choose **Insert cartridge** → **Open local ROM…** and select a generated image.
+Sound defaults to on. If the browser blocks it, tap the game screen or press a
+gameplay key to retry. Adjust **Volume** or **Mute** as needed.
+Reset the cartridge to advance its saved boot count. Native tests check save
+bytes. The browser suite checks the actual localStorage slots and Web Audio buffers.
 
 The separate `gdma.asm` probe uses original constants 1122/3344/5566, byte `OUT`
 to program aligned/masked source, destination, length and control registers, and

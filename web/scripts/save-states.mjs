@@ -824,7 +824,8 @@ async function rewindAndResume(page, rom) {
   assert.equal(await frame(), screens[0], 'an aborted replacement retains the last checkpoint');
   assert.equal(await page.locator('#rom-status').textContent(), 'Running');
   assert.equal(await page.locator('#game').getAttribute('data-orientation'), 'vertical');
-  assert.ok(await page.locator('#enable-audio').isVisible(), 'reopening does not bypass autoplay');
+  assert.match(await page.locator('#sound-status.visually-hidden').textContent(), /Audio suspended/,
+    'reopening waits quietly for gameplay input');
   await history(page, 'remove', scope);
   await reload();
   assert.equal(await page.locator('#state-selection').textContent(), 'New state');

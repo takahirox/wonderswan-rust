@@ -18,7 +18,7 @@ export class Sound {
   private outputRate = 1;
   private playing = false;
   private batch: Float32Array[] = [];
-  private attempt = 0;
+  private resuming = false;
   private failure = "";
   private level = 70;
   private silent = false;
@@ -41,15 +41,14 @@ export class Sound {
   get needsUnlock() {
     return !this.muted && (this.failure !== "" || (this.playing && this.context?.state !== "running"));
   }
-  get hasWarning() { return this.failure !== "" || this.needsUnlock; }
+  get hasWarning() { return this.failure !== ""; }
   get status() {
     const preference = this.muted ? "Muted" : this.volume === 0 ? "Volume 0%" : "Sound on";
     let output = "Audio paused.";
-    if (this.failure) output = `${this.failure} ${this.muted ? "Unmute" : "Tap Enable audio"} to retry; you can keep playing.`;
-    else if (this.playing && !this.muted && !this.context) output = "Tap Enable audio to start sound.";
-    else if (!this.context) output = this.muted ? "Audio not started." : "Start a game to enable audio.";
+    if (this.failure) output = `${this.failure} You can keep playing.`;
+    else if (this.needsUnlock) output = "Audio suspended. Game input will retry sound.";
+    else if (!this.context) output = this.muted ? "Audio not started." : "Start a game for sound.";
     else if (this.context.state === "running") output = "Audio ready; cartridges may be silent.";
-    else if (this.playing && !this.muted) output = "Audio suspended. Tap Enable audio to retry.";
     return `${preference} · ${output}`;
   }
   setVolume(value: number) {
@@ -80,7 +79,7 @@ export class Sound {
   }
   // Invoke directly from a user event, before fetching/reading a cartridge.
   unlock() {
-    if (this.muted) return;
+    if (this.muted || this.resuming || (!this.failure && this.context?.state === "running")) return;
     this.failure = "";
     try {
       if (this.context?.state === "closed") { this.context = null; this.filter = null; this.gain = null; }
@@ -114,15 +113,18 @@ export class Sound {
     }
   }
   private async start() {
-    const attempt = ++this.attempt;
+    if (this.resuming) return;
+    this.resuming = true;
     try {
       // The call itself must be synchronous with unlock's initiating gesture.
       const pending = this.context!.resume();
       this.changed(); // A pending or resolved-but-suspended resume is not success.
       await pending;
-    } catch {
-      if (attempt === this.attempt) this.failure = "Audio could not resume.";
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "NotAllowedError"))
+        this.failure = "Audio could not resume.";
     } finally {
+      this.resuming = false;
       // A late unlock must not resume a paused, hidden, or newly muted game.
       if (!this.playing || this.muted || this.failure) this.stop();
       this.changed();
