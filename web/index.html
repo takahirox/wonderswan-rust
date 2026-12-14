@@ -178,10 +178,7 @@
               <p id="error" role="alert"></p>
               <button id="retry" type="button" hidden>Retry initialization</button>
             </div>
-            <div class="feedback-row">
-              <p id="sound-status" role="status" class="visually-hidden"></p>
-              <button id="enable-audio" type="button" hidden disabled>Enable audio</button>
-            </div>
+            <p id="sound-status" role="status" class="visually-hidden"></p>
             <p id="display-notice" role="status"></p>
             <p id="console-notice" role="status"></p>
             <p id="rtc-notice" role="status"></p>
@@ -219,8 +216,7 @@
             Keep your original files. Clearing site data can erase ROM copies and progress.</p>
           <p>On reopen, the player tries to resume your last remembered game and its Play or Pause setting.
             It keeps a separate checkpoint about every five seconds. Closing abruptly can lose recent play.
-            The selected save target returns without loading or changing that manual save.
-            Choose Enable audio if sound needs a tap.</p>
+            The selected save target returns without loading or changing that manual save.</p>
           <p>When you open a game or save a state, the browser may grant persistent storage
             for all projects on this origin. This reduces the risk of automatic deletion
             but cannot guarantee retention, free up space, restore deleted data or prevent manual clearing.</p>
@@ -280,7 +276,9 @@
           <h3>Compatibility</h3>
           <p>Unsupported instructions or hardware operations can stop gameplay. Cartridge saves stay in this browser and follow the ROM content.</p>
           <h3>Sound</h3>
-          <p>Sound starts at 70% by default. If the browser blocks playback, choose Enable audio. Mute preserves your volume level. Sound settings stay in this browser.</p>
+          <p>Sound defaults to 70%. Your browser may keep the game silent until you tap the screen,
+            use a game button or press a gameplay key. Mute preserves your volume level.
+            Sound settings stay in this browser.</p>
           <div class="debug-setting">
             <label for="debug-toggle"><input id="debug-toggle" type="checkbox" /> Debug Mode</label>
             <p class="hint">Show actual model, cartridge, execution state, and frame count.</p>
