@@ -64,8 +64,14 @@ export async function rawRomChecks(browser, base, errors) {
     await open();
     const originalConsole = await page.evaluate(() => ['mono','color','crystal'].map(model => localStorage.getItem(`wonderswan:console:v1:${model}`)));
     for (const probe of probes) {
-      if (probe !== probes[0]) { await page.close();await open(); }
+      if (probe !== probes[0]) {
+        await page.close();await open();
+        assert.equal(await page.locator('#rom-status').textContent(),'Paused');
+      }
       await page.locator('#model').selectOption('mono');
+      // The previous cartridge is still inserted. Finish its model reset
+      // before opening the next one so its boot count is deterministic.
+      if (probe !== probes[0]) { await success('mono');await pause(); }
       await load(probe,'mono');await pause();await saved(probe,1);
       let count = 1;
       for (const model of ['mono','color','crystal']) {
@@ -79,10 +85,11 @@ export async function rawRomChecks(browser, base, errors) {
     assert.equal(requests.length,0,'local raw images/saves never make network requests');
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('wonderswan:save:')).length),4);
     assert.deepEqual(await page.evaluate(() => ['mono','color','crystal'].map(model => localStorage.getItem(`wonderswan:console:v1:${model}`))),originalConsole);
-    await page.reload();await ready();await page.locator('#model').selectOption('crystal');
-    await load(probes[0],'crystal','renamed.ws');await pause();await saved(probes[0],7);
-    await chooseRemembered(page,'same-name.ws',probes[2].key);await success('crystal');await pause();await saved(probes[2],7);
-    await load(probes[1],'crystal');await pause();await saved(probes[1],7);
+    await page.reload();await ready();
+    assert.equal(await page.locator('#model').inputValue(),'crystal');
+    await load(probes[0],'crystal','renamed.ws');await pause();await saved(probes[0],8);
+    await chooseRemembered(page,'same-name.ws',probes[2].key);await success('crystal');await pause();await saved(probes[2],8);
+    await load(probes[1],'crystal');await pause();await saved(probes[1],8);
     await saved(probes[3],6);
     await page.close();await open();
     await chooseRemembered(page,'same-name.ws',probes[3].key);await success('crystal');await pause();await saved(probes[3],7);

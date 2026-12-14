@@ -4,7 +4,8 @@ A from-scratch Rust WonderSwan emulator with a browser WebAssembly adapter.
 Choose **WonderSwan (mono)**, **WonderSwan Color**, or **SwanCrystal** (default).
 No existing emulator core is copied, ported, vendored, or used as a dependency.
 
-The player starts empty. Choose **Insert cartridge** to pick a remembered game or
+Your first visit starts empty. Later visits try to resume the last game.
+Choose **Insert cartridge** to pick a remembered game or
 open a local `.ws` or `.wsc` file you are entitled to use. No games are supplied,
 fetched or uploaded. The Rust core executes the cartridge and produces the
 224×144 RGBA framebuffer. The browser provides input, timing, audio and
@@ -81,7 +82,7 @@ Keep your original ROM files and exported save states separately.
 
 1. In **Cartridge**, choose **Insert cartridge → Open local ROM…** and select a
    local `.ws` or `.wsc` file. The player remembers successfully loaded ROMs in
-   this browser when storage is available. On a later visit, choose one under
+   this browser when storage is available. Switch games under
    **My cartridges**. Use **Remove** beside a name to delete its browser copy and
    keep your progress. Private browsing,
    browser storage limits, or clearing site data can erase ROM copies and progress.
@@ -90,7 +91,7 @@ Keep your original ROM files and exported save states separately.
 2. **Arrow keys or W A S D** select the X keypad; **Enter** is Start, and **Z/X**
    map to A/B. **I / L / K / J** select Y1 / Y2 / Y3 / Y4 independently.
    Click the screen to focus gameplay controls if needed.
-3. The toolbar above gameplay groups **Pause/Resume**, **Reset**, speed controls, **Mute**,
+3. The toolbar above gameplay groups **Pause/Resume**, **Reset**, rewind, speed, **Mute**,
    **Volume**, **Display**, and **Fullscreen**. **Reset** reboots the loaded
    cartridge and keeps saved progress. Changing **Console** also reboots the
    cartridge and clears held input. Use **Enable audio** when the browser asks
@@ -98,12 +99,16 @@ Keep your original ROM files and exported save states separately.
    that was playing resumes automatically when you return. If you chose
    **Pause**, use **Resume** to play again.
    **Fullscreen** shows the game picture and, on touch screens, the controller.
-   The speed controls, **Save state**, **Save**, **Load**, and **Exit fullscreen** sit above the
+   Rewind, speed, **Save state**, **Save**, **Load**, and **Exit fullscreen** sit above the
    picture. Use **Exit fullscreen** or Escape on a keyboard to return.
-   Hold **F** or the speed icon to apply the selected multiplier. With the icon
-   focused, hold **Space** or **Enter**. Audio is silent during the hold, and
-   releasing returns to 1× with your existing mute and volume settings. The
-   browser remembers your multiplier (default 2×). Fast speeds depend on the device.
+   Hold **F** or the speed icon to change speed and pitch together. Release to
+   return to 1×. The browser remembers your multiplier (default 2×). Fast speeds
+   depend on the device.
+   Hold **R** or the rewind icon to see earlier screens and hear the game backward.
+   Rewind takes priority over speed. At the oldest point the picture holds and
+   audio stops. Release to keep the displayed point and its native save data,
+   discarding later play. A paused game stays paused. With either icon focused,
+   hold **Space** or **Enter**. Both directions respect mute and volume.
 4. **Display** switches live, including while paused. **Clean** keeps exact
    nearest-neighbor pixels; **LCD Light** adds
    subtle native pixel cells, softness and weak persistence; **LCD Authentic**
@@ -151,6 +156,24 @@ shader output capped at 4× resolution.
 
 See the [controller screenshots and production-preview results](docs/issue-142-validation.md).
 
+### Rewind and automatic resume
+
+Rewind uses up to 64 MiB of RAM for snapshots and stereo audio. The player
+captures every eight emulated frames and shows each full interval for about
+60 ms in reverse. Larger states leave less history. Opening another game,
+resetting, changing the console or cartridge clock, loading a state, or
+closing the page clears rewind history.
+
+When you return, including offline, the player tries to reopen the last
+remembered cartridge with its console, clock setting, orientation, Play/Pause
+choice and selected save target. Use **Enable audio** if the browser waits
+for a gesture. A separate automatic checkpoint updates about every five seconds
+during play, on session changes and when leaving the page. Abrupt termination
+can lose recent play. If the checkpoint is unusable or conflicts with native
+saves, the player opens the game with available native progress. If the ROM is
+missing, insert it again. Resume never loads or overwrites a manual state.
+A missing target becomes **New state**.
+
 ### Save states
 
 Choose **New state** in the **Save state** picker and press **Save** to capture
@@ -176,8 +199,8 @@ local storage, and how the cartridge clock resumes.
 
 Cartridge saves are automatic and **browser-local**, keyed by SHA-256 of the
 ROM contents (renaming a file keeps its save; different contents get separate
-slots). Reset, pause and compatible model changes preserve saves. Reload or
-reopen the page and select the same ROM again to restore them. Storage errors
+slots). Reset, pause and compatible model changes preserve saves. Opening
+the same ROM restores its native data. Storage errors
 show a notice; unreadable saved data is preserved rather than overwritten. No
 ROM or save is uploaded. Browser storage clearing/private-session expiry removes
 these saves.
@@ -302,7 +325,7 @@ npm run test:pwa
 
 The PWA test uses `web/dist` and builds one update in a temporary directory. It
 starts its own local server and uses Chromium with real service workers to check
-installation metadata, offline gameplay and saves, and the update lifecycle.
+installation metadata, offline session resume, gameplay and saves, and the update lifecycle.
 
 Use `WS_PREVIEW_URL=http://127.0.0.1:4287/wonderswan-rust/ npm run test:browser`
 if preview is on port 4287. The smoke script opens a fresh Chromium context,
@@ -315,7 +338,9 @@ conditional resume, Debug Mode, fullscreen and API failures, and initialization
 retry remain covered. Layout checks cover desktop, 375×812 portrait, 320×568
 with simulated safe areas, and 812×375 landscape with both game orientations.
 Both keypads and A/B/Start are observed through CPU-produced bit tiles, including
-combined presses.
+combined presses. Rewind checks compare historical screens and stereo samples,
+exercise eviction and failed native writes, and reopen recent play independently
+of the selected save state.
 The suite simulates visibility and page lifecycle events, read failures, and API
 failures. It stubs browser persistence decisions and checks that remembered
 games and save states still work after reload. It exercises actual fullscreen
@@ -336,7 +361,8 @@ physical mobile GPU behavior.
 The compatibility suite loads each original SRAM/EEPROM probe through the file
 picker, checks background/sprite colors, SHA-256 save isolation, reload/reopen,
 reset/model/pause preservation, and real Web Audio sample buffers and bounded
-sources. It checks default-on activation before the local file chooser/read,
+sources at every speed and in reverse. It checks default-on activation before
+the local file chooser/read,
 measures live output gain at 0%, 35% and 100%, and covers mute/volume persistence,
 keyboard/touch controls, denied/malformed preference storage, corrupt saves and
 unavailable audio. Suspended, rejected and pending resumes, creation/playback
@@ -396,9 +422,9 @@ Required **post-merge checks remain pending**:
 
 1. Verify the merge-triggered workflow publishes successfully; record its Actions
    run URL, deployed commit and final deployment result.
-2. Open the public URL unauthenticated. Confirm the player starts empty with a
-   prominent Load ROM action, local-file instructions, and no supplied game or
-   download links. Select an independent local CC0 fixture through the file picker;
+2. Open the public URL in a fresh browser profile. Confirm it starts empty with a
+   prominent **Insert cartridge** action, local-file instructions, and no supplied
+   game or download links. Select an independent local CC0 fixture through the file picker;
    verify it runs without ROM network requests/uploads or production-path errors.
 3. Load a CC0 compatibility probe locally on the public page; verify color,
    sound and saves surviving reload, plus Debug Mode/error recovery (Issue #11).
@@ -409,6 +435,8 @@ Required **post-merge checks remain pending**:
 5. Confirm the public console selector, Help, Debug Mode, compatibility
    notice, and the absence of bundled ROMs in the deployed files. Report
    deployment-only problems as follow-up work.
+6. Hold and release rewind, listen at slow and fast speeds and in reverse,
+   check mute, and reopen recent play with the same manual target (Issue #164).
 
 ## Layout and contributing
 

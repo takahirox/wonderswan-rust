@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { transformWithOxc } from 'vite';
 import { chooseRemembered, openCartridges } from './rom-library.mjs';
 import { installPlayerClock, stepPlayerClock } from './player-clock.mjs';
 
@@ -194,6 +195,13 @@ async function history(page, operation, scope) {
           }
         };
       }
+      if (operation === 'remove') {
+        all.onsuccess = () => {
+          const { id } = all.result.find(entry => entry.scope === scope);
+          metadata.delete([scope,id]);
+          bodies.delete([scope,id]);
+        };
+      }
       if (operation === 'corrupt') {
         all.onsuccess = () => {
           const entry = all.result.find(entry => entry.scope === scope && !entry.label);
@@ -239,11 +247,12 @@ async function checkThumbnail(page, vertical) {
 }
 
 function observeStorage() {
-  window.stateNow = 10_000;
+  window.stateNow = Number(sessionStorage.getItem("test-clock") ?? 10_000);
   Date.now = () => window.stateNow;
   const interval = window.setInterval;
   window.setInterval = (callback, delay, ...args) => {
     if (delay === 1000) { window.stateAutosave = callback; return 0; }
+    if (delay === 5000) { window.checkpoint = callback; return 0; }
     return interval(callback, delay, ...args);
   };
   const write = Storage.prototype.setItem;
@@ -264,6 +273,10 @@ function observeStorage() {
   const put = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function (...args) {
     const request = put.apply(this, args);
+    if (this.name === 'checkpoint') {
+      this.transaction.addEventListener('complete', () => { window.lastCheckpoint = args[0].timeline; });
+      if (window.failCheckpoint) request.addEventListener('success', () => this.transaction.abort(), { once: true });
+    }
     if (this.name === 'snapshots') {
       window.stateWrites++;
       if (window.failStateWrite) {
@@ -674,11 +687,220 @@ async function fullscreenTouchChecks(page, rom) {
     undefined, { polling: 30 });
 }
 
+async function historyChecks() {
+  // Use the project's TS transformer so this also runs on Node 22.12.
+  const source = await readFile(new URL('../src/rewind.ts', import.meta.url), 'utf8');
+  const { code } = await transformWithOxc(source, 'rewind.ts');
+  const { RewindHistory } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const history = new RewindHistory();
+  const block = new Float32Array(4);
+  const machine = { capture_snapshot: () => new Uint8Array([block[0]]) };
+  for (let i = 0; i < 20; i += 2) {
+    block.set([i, -i, i+1, -i-1]);
+    history.beforeFrame(machine);
+    history.afterFrame(block);
+  }
+  block.fill(999);
+  for (const [start, end, ms] of [[16,20,15], [0,16,60]]) {
+    const { pcm, duration } = history.step();
+    assert.equal(duration, ms);
+    assert.equal(history.displayed[0], start);
+    assert.deepEqual([...pcm], Array.from({length:end-start}, (_,i) => [end-i-1, -(end-i-1)]).flat());
+  }
+  assert.equal(history.step(), undefined);
+  history.finish(false);
+  assert.equal(history.step().duration, 15, 'cancel preserves the partial interval');
+  history.finish(true);
+  assert.equal(history.step().duration, 60, 'release drops the future and its sound');
+  history.finish(true);
+  assert.equal(history.available, false);
+
+  // 64 full MiB of snapshots would fit alone. PCM including the partial
+  // last interval must force eviction, with no extra duration cutoff.
+  const state = new Uint8Array(1024 * 1024);
+  const large = { capture_snapshot: () => state };
+  for (let i = 0; i < 63 * 8 + 1; i++) {
+    history.beforeFrame(large);
+    history.afterFrame(block);
+  }
+  let count = 0;
+  while (history.step()) count++;
+  assert.equal(count, 63);
+}
+
+function checkpointCommitted(page) {
+  return page.waitForFunction(() => window.lastCheckpoint &&
+    window.lastCheckpoint === JSON.parse(localStorage.getItem('wonderswan:session:v1')).timeline,
+    null, { polling: 20 });
+}
+
+async function rewindAndResume(page, rom) {
+  const frame = () => page.locator('#screen').evaluate(canvas => canvas.toDataURL());
+  const reload = async () => {
+    await page.reload();
+    await page.locator('#load-rom:enabled').waitFor();
+  };
+  await page.locator('#model').selectOption('color');
+  await page.locator('#settings').click();
+  await page.locator('#rtc-mode').selectOption('absent');
+  await page.locator('#help-close').click();
+  await page.locator('#rom').setInputFiles(rom);
+  await status(page, '#rom-status', 'Running');
+  await page.locator('#screen').focus();
+  await page.evaluate(stepPlayerClock, 0);
+  const screens = [];
+  const scope = saveSlot(rom) + ':color';
+  for (const key of ['ArrowLeft','ArrowUp','ArrowRight','ArrowDown']) {
+    await page.locator('#screen').focus();
+    await page.keyboard.down(key);
+    const start = screens.length * 107;
+    await page.evaluate(stepPlayerClock, start + 53);
+    await page.evaluate(stepPlayerClock, start + 107);
+    await page.keyboard.up(key);
+    screens.push(await frame());
+    if (screens.length === 1) await clickSave(page);
+  }
+  assert.equal(new Set(screens).size, 4);
+  await page.evaluate(() => { window.lastCheckpoint = null; window.checkpoint(); });
+  await checkpointCommitted(page);
+  const manual = await history(page, 'list', scope);
+  const selected = await page.locator('#state-selection').textContent();
+  // Advance reverse previews individually without relying on wall time.
+  await page.evaluate(() => {
+    const timeout = window.setTimeout;
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay === 60) { window.preview = callback; return 1; }
+      return timeout(callback, delay, ...args);
+    };
+  });
+  await page.keyboard.down('f');
+  await page.keyboard.down('r');
+  assert.equal(await page.locator('#hold-speed').getAttribute('aria-pressed'), 'false');
+  assert.equal(await frame(), screens[2]);
+  await page.evaluate(() => window.preview());
+  assert.equal(await frame(), screens[1]);
+  await page.keyboard.up('r');
+  await page.keyboard.up('f');
+  assert.equal(await frame(), screens[1]);
+  assert.equal(await page.locator('#rom-status').textContent(), 'Running');
+  await page.locator('#pause').click();
+  const button = page.locator('#hold-rewind');
+  await button.hover();
+  await page.mouse.down();
+  assert.equal(await frame(), screens[0]);
+  await page.evaluate(() => window.preview());
+  const oldest = await frame();
+  await page.evaluate(() => window.preview());
+  assert.equal(await frame(), oldest);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.mouse.up();
+  assert.equal(await frame(), screens[1], 'cancellation preserves the live machine');
+  assert.equal(await page.locator('#rom-status').textContent(), 'Paused');
+  await reload();
+  assert.equal(await frame(), screens[1], 'reopen restores play beyond the selected save');
+  assert.equal(await page.locator('#model').inputValue(), 'color');
+  assert.equal(await page.locator('#rtc-mode').inputValue(), 'absent');
+  assert.equal(await page.locator('#state-selection').textContent(), selected);
+  assert.equal(await page.locator('#rom-status').textContent(), 'Paused');
+  assert.deepEqual(await history(page, 'list', scope), manual);
+  assert.ok(await button.isDisabled(), 'resume never persists rewind history');
+  await picker(page);
+  await page.locator('#state-new').click();
+  await reload();
+  assert.equal(await page.locator('#state-selection').textContent(), 'New state');
+  assert.equal(await frame(), screens[1]);
+  await picker(page);
+  await choices(page).click();
+  await clickLoad(page);
+  assert.equal(await frame(), screens[0]);
+  await checkpointCommitted(page);
+  await reload();
+  assert.equal(await frame(), screens[0], 'Load starts a new resume timeline');
+  assert.deepEqual(await history(page, 'list', scope), manual);
+  await page.evaluate(() => { window.failCheckpoint = true; });
+  await page.locator('#pause').click();
+  await status(page, '#session-notice', 'Could not save automatic resume');
+  await reload();
+  assert.equal(await frame(), screens[0], 'an aborted replacement retains the last checkpoint');
+  assert.equal(await page.locator('#rom-status').textContent(), 'Running');
+  assert.equal(await page.locator('#game').getAttribute('data-orientation'), 'vertical');
+  assert.ok(await page.locator('#enable-audio').isVisible(), 'reopening does not bypass autoplay');
+  await history(page, 'remove', scope);
+  await reload();
+  assert.equal(await page.locator('#state-selection').textContent(), 'New state');
+  assert.ok(await page.locator('#load-state').isDisabled());
+  await status(page, '#session-notice', 'Saved target unavailable');
+
+  // Even a matching ROM and model must reject the previous branch when
+  // the first replacement after a reset could not commit.
+  await page.evaluate(() => { window.failCheckpoint = true; });
+  await page.locator('#reset').click();
+  await status(page, '#session-notice', 'Could not save automatic resume');
+  assert.ok(await button.isDisabled());
+  await reload();
+  await status(page, '#session-notice', 'current save data');
+  assert.equal(await frame(), oldest);
+}
+
+async function staleResume(page, rom) {
+  await localRom(page, rom);
+  await checkpointCommitted(page);
+  await page.evaluate(() => { window.lastCheckpoint = null; });
+  await page.locator('#pause').click();
+  const clock = () => page.evaluate(() => window.readLiveRtc());
+  const original = await clock();
+  await page.evaluate(() => sessionStorage.setItem('test-clock', '13000'));
+  await checkpointCommitted(page);
+  await page.reload();
+  await page.locator('#load-rom:enabled').waitFor();
+  assert.equal(await page.locator('#session-notice').textContent(), '');
+  assert.equal((await clock())[10], original[10] + 3, 'the cartridge clock advances across reopen');
+  await page.addInitScript(key => {
+    const current = atob(localStorage.getItem(key));
+    localStorage.setItem(key, btoa('Z' + current.slice(1)));
+  }, saveSlot(rom));
+  await page.reload();
+  await status(page, '#session-notice', 'current save data');
+  await page.evaluate(() => window.stateAutosave());
+  assert.equal(await page.evaluate(key => atob(localStorage.getItem(key))[0], saveSlot(rom)), 'Z');
+}
+
+async function rewindNative(page, rom, key, offset) {
+  const record = () => page.evaluate(key => localStorage.getItem(key), key);
+  await localRom(page, rom);
+  await page.locator('#pause').click();
+  const live = await record();
+  assert.equal(Buffer.from(live, 'base64')[offset], 1);
+  await page.locator('#screen').focus();
+  // Fail the second key on the RTC cartridge to exercise rollback of SRAM.
+  await page.evaluate(key => { window.stateNow += 1000; window.failNativeKey = key; },
+    rom.name === 'sram128-2003.ws' ? key.replace(':save:', ':rtc:') : key);
+  await page.keyboard.down('r');
+  assert.equal(await record(), live, 'preview never writes native data');
+  await page.keyboard.up('r');
+  await status(page, '#session-notice', 'Kept the live game');
+  assert.equal(await record(), live, 'earlier writes were rolled back');
+  await page.evaluate(() => window.stateAutosave());
+  assert.equal(await record(), live, 'failed rewind leaves live native data intact');
+  await page.keyboard.press('r');
+  assert.ok(await page.locator('#hold-rewind').isDisabled());
+  assert.notEqual(await record(), live, 'retry commits pre-boot native data');
+  await page.evaluate(() => window.stateAutosave());
+  assert.notEqual(await record(), live);
+}
+
 export async function saveStateChecks(browser, base, errors) {
   const [horizontal, vertical, rtc, cartridgeEeprom, internalEeprom] = await Promise.all([
     fixture('keypad-horizontal'), fixture('keypad-vertical'), fixture('sram128-2003'),
     fixture('eeprom128'), fixture('internal-eeprom'),
   ]);
+  await historyChecks();
+  await withPlayer(browser, base, errors, page => rewindAndResume(page, vertical));
+  await withPlayer(browser, base, errors, page => staleResume(page, rtc));
+  await withPlayer(browser, base, errors, page => rewindNative(page, rtc, saveSlot(rtc), 0));
+  await withPlayer(browser, base, errors, page => rewindNative(page, cartridgeEeprom, saveSlot(cartridgeEeprom), 0));
+  await withPlayer(browser, base, errors, page => rewindNative(page, internalEeprom, 'wonderswan:console:v1:crystal', 2));
+  console.log('Historical keypad frames, stereo PCM, eviction, native rollback and paused session resume passed');
   await withPlayer(browser, base, errors, page => persistenceChecks(page, horizontal));
   await withPlayer(browser, base, errors, page => pickerChecks(page, horizontal, vertical));
   await withPlayer(browser, base, errors, page => fullscreenChecks(page, horizontal));
