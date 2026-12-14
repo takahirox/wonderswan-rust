@@ -50,7 +50,7 @@ export async function listCartridges(): Promise<CartridgeEntry[]> {
   return entries;
 }
 
-export async function readCartridge(key: IDBValidKey): Promise<Uint8Array> {
+export async function readCartridge(key: IDBValidKey) {
   if (!isRomIdentity(key)) throw new Error("Invalid saved ROM identity.");
   const [record, body] = await transaction(stores, "readonly", tx => [
     tx.objectStore(metadata).get(key), tx.objectStore(roms).get(key),
@@ -60,7 +60,7 @@ export async function readCartridge(key: IDBValidKey): Promise<Uint8Array> {
     || bytes.byteLength === 0 || bytes.byteLength > maxRomBytes) {
     throw new Error("Saved ROM data is missing or invalid.");
   }
-  return bytes;
+  return { bytes, name: filename(record.result)! };
 }
 
 export async function rememberCartridge(key: string, name: string, bytes: Uint8Array) {

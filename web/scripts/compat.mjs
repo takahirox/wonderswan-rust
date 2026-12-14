@@ -121,7 +121,7 @@ const observeAudio = () => {
         if (buffer) {
           if (buffer.getChannelData(0).some(v => v !== 0)) window.audioProbe.nonzero++;
           // Keep only the latest real buffer, bounded to 1024 stereo frames.
-          window.audioProbe.lastBuffer = { rate:buffer.sampleRate, length:buffer.length,
+          window.audioProbe.lastBuffer = { rate:buffer.sampleRate, length:buffer.length, speed:source.playbackRate.value,
             left:Array.from(buffer.getChannelData(0).slice(0,1024)),
             right:Array.from(buffer.getChannelData(1).slice(0,1024)) };
         }
@@ -204,7 +204,8 @@ try {
   // A new page in the same context models closing/reopening this origin.
   await page.close();page = await context.newPage();page.on('pageerror',e => errors.push(e.message));
   await page.goto(base);await ready();await load(probes[0],'renamed.ws');await saved(probes[0],5);
-  await page.reload();await ready();await load(probes[0]);await saved(probes[0],6);
+  await page.reload();await ready();await display();await saved(probes[0],5);
+  await load(probes[0]);await page.locator('#reset').click();await display();await saved(probes[0],6);
   await chooseRemembered(page,'same-name.ws',probes[2].key);await display();await saved(probes[2],5);
   await pause();
   const eeprom = await page.evaluate(key => localStorage.getItem(key),probes[2].key);
@@ -253,14 +254,24 @@ try {
   const audioPreference = () => page.evaluate(() => localStorage.getItem('wonderswan:audio:v1'));
   const unmutedPreference = await audioPreference();
   await page.locator('#screen').focus();
-  await page.keyboard.down('f');
-  assert.equal(await speed.getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.evaluate(() => window.audioProbe.active), 0, 'holding speed flushes scheduled audio');
-  const beforeHold = await page.evaluate(() => window.audioProbe.buffers);
-  await page.waitForTimeout(120);
-  assert.equal(await page.evaluate(() => window.audioProbe.buffers), beforeHold, 'no audio buffers are scheduled during the hold');
-  await page.keyboard.up('f');
-  await page.waitForFunction(before => window.audioProbe.buffers > before, beforeHold);
+  for (const multiplier of [0.25, 0.5, 0.75, 1.5, 2, 3, 4, 8]) {
+    await page.locator('#speed-multiplier').selectOption(String(multiplier));
+    await page.keyboard.down('f');
+    assert.equal(await speed.getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(rate => {
+      const buffer = window.audioProbe.lastBuffer;
+      return buffer.speed === rate && buffer.left.some(value => value !== 0);
+    }, multiplier);
+    await page.keyboard.up('f');
+    await page.waitForFunction(() => Math.abs(window.audioProbe.lastBuffer.speed - 1) < 0.01);
+  }
+  await page.keyboard.down('r');
+  await page.waitForFunction(() => {
+    const { length, rate, speed, left } = window.audioProbe.lastBuffer;
+    return Math.abs(length / rate / speed - 0.06) < 0.0001 && left.some(value => value !== 0);
+  });
+  await page.keyboard.up('r');
+  await page.waitForFunction(() => Math.abs(window.audioProbe.lastBuffer.speed - 1) < 0.01);
   assert.equal(await audioPreference(), unmutedPreference);
   const mute = page.getByRole('button', { name:'Mute', exact:true });
   await mute.focus();
@@ -276,7 +287,10 @@ try {
   await page.keyboard.down('f');
   assert.equal(await speed.getAttribute('aria-pressed'), 'true');
   await page.keyboard.up('f');
+  await page.keyboard.down('r');
+  assert.equal(await page.locator('#hold-rewind').getAttribute('aria-pressed'), 'true');
   await page.waitForTimeout(120);
+  await page.keyboard.up('r');
   assert.equal(await page.evaluate(() => window.audioProbe.buffers), beforeMutedHold, 'release preserves explicit mute');
   assert.equal(await audioPreference(), mutedPreference);
   await page.locator('#reset').click(); await display();
@@ -344,7 +358,8 @@ try {
   console.log('Real default-on Web Audio, measured 0/35/100% gain, keyboard volume, persistent mute/level, lifecycle cleanup and playback-error recovery passed');
 
   // Existing invalid data must be preserved, not overwritten with an erased save.
-  await page.reload();await ready();await page.evaluate(key => localStorage.setItem(key,'invalid!'),probes[0].key);
+  await page.evaluate(key => localStorage.setItem(key,'invalid!'),probes[0].key);
+  await page.reload();await ready();
   await load(probes[0]);await pause();
   assert.match(await page.locator('#notice').textContent(),/could not be read/);
   assert.equal(await page.getByRole('status').filter({hasText:'could not be read'}).isVisible(),true);
@@ -449,10 +464,11 @@ try {
   await page.goto(base);await ready();
   assert.equal(await page.locator('#sound').getAttribute('aria-pressed'),'true','mute survives reopen');
   assert.equal(await page.locator('#volume').inputValue(),'31');
-  await page.locator('#sound').click(); // Unmute before any game is loaded.
+  await pause();
+  await page.locator('#sound').click(); // Unmute while the restored game is paused.
   await page.waitForFunction(() => window.audioContext?.state === 'suspended');
   assert.equal(await page.evaluate(() => window.audioProbe.active),0);
-  await load(probes[0]);
+  await page.locator('#pause').click();
   await page.waitForFunction(() => window.audioProbe.nonzero > 3);
   await fresh.close();page = originalPage;
   console.log('Gesture-before-chooser/read, persisted on/mute/volume and pre-unlock mute/unmute passed');

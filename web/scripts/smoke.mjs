@@ -170,7 +170,7 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
         [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]),
       game:rect('#game'), player:rect('#player'), toolbar:rect('#controls'), cartridge:rect('.cartridge'),
       pause:rect('#pause'), reset:rect('#reset'),
-      toolbarTargets:[rect('#sound'), rect('#fullscreen'), rect('#hold-speed'), rect('#speed-multiplier')],
+      toolbarTargets:[rect('#sound'), rect('#fullscreen'), rect('#hold-rewind'), rect('#hold-speed'), rect('#speed-multiplier')],
       fullscreen:document.fullscreenElement?.id,
       xPad:rect('.x-pad'), yPad:rect('.y-pad'),
       touch:[...document.querySelectorAll('#touch-controls button')].map(button => {
@@ -216,12 +216,12 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     await session.detach();
     const exposed = nodes.filter(node => !node.ignored);
     const buttons = exposed.filter(node => node.role?.value === 'button').map(node => node.name.value);
-    assert.equal(buttons.length, kind === 'desktop' ? 5 : 16);
+    assert.equal(buttons.length, kind === 'desktop' ? 6 : 17);
     assert.ok(buttons.some(name => name.startsWith('Save state ')));
-    for (const name of ['Save', 'Load', 'Hold to change speed', 'Exit fullscreen']) assert.ok(buttons.includes(name), name);
+    for (const name of ['Save', 'Load', 'Hold to rewind', 'Hold to change speed', 'Exit fullscreen']) assert.ok(buttons.includes(name), name);
     assert.deepEqual(exposed.filter(node => node.role?.value === 'combobox').map(node => node.name.value), ['Hold speed multiplier']);
     assert.equal(exposed.some(node => ['heading','link','slider'].includes(node.role?.value)), false);
-    assert.equal(layout.management.length, 6);
+    assert.equal(layout.management.length, 7);
     for (const [index, target] of layout.management.entries()) {
       assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44,
         `${target.id} has a reachable 44×44 fullscreen hit target`);
@@ -297,7 +297,7 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     assert.deepEqual(layout.fullscreenOverflow, [[0,0],[0,0]], 'fullscreen fits at the tested size');
   }
   const management = ['#model','#pause','#reset','#load-rom','#fullscreen','#settings','#sound','#volume','#display-effect',
-    '#hold-speed','#speed-multiplier'];
+    '#hold-rewind','#hold-speed','#speed-multiplier'];
   for (const selector of fullscreen ? [] : management) {
     const box = await page.locator(selector).boundingBox();
     const viewport = page.viewportSize();
@@ -938,6 +938,13 @@ try {
       return { x:box.x + box.width / 2, y:box.y + box.height / 2, id };
     };
     const dispatch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', {type, touchPoints});
+    const reverse = page.locator('#hold-rewind');
+    const reversePoint = await point('#hold-rewind', 1);
+    await dispatch('touchStart', [reversePoint]);
+    assert.equal(await reverse.getAttribute('aria-pressed'), 'true');
+    await dispatch('touchEnd', []);
+    assert.equal(await reverse.getAttribute('aria-pressed'), 'false');
+    await expectInput();
     const speedPoint = await point('#hold-speed', 1);
     const aPoint = await point('[data-button="4"]', 2);
     const picture = await page.locator('#screen').boundingBox();

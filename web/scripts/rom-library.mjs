@@ -135,10 +135,12 @@ export async function romLibraryChecks(browser, base, errors) {
     await page.reload(); await ready(page);
     requests.length = 0;
     const numChoosers = choosers.length;
-    await status(page,'No ROM loaded');
+    await status(page,'Running');
+    assert.equal(await page.locator('#game').getAttribute('data-orientation'),'horizontal');
+    assert.equal(await page.evaluate(() => window.romReads),1,'startup reads only the last cartridge');
     await chooseRemembered(page,second.name,secondKey); await status(page,'Running');
     assert.equal(await page.locator('#game').getAttribute('data-orientation'),'vertical');
-    assert.equal(await page.evaluate(() => window.romReads),1,'stored selection reads one ROM body');
+    assert.equal(await page.evaluate(() => window.romReads),2,'stored selection reads one ROM body');
     assert.equal(choosers.length,numChoosers);
     assert.deepEqual(requests,[],'stored ROM and progress stay local');
 
@@ -257,7 +259,7 @@ export async function romLibraryChecks(browser, base, errors) {
     const unnamed = picker.getByRole('button',{name:'Unnamed cartridge',exact:true});
     await unnamed.waitFor();
     await countRows(page,3);
-    assert.equal(await page.evaluate(() => window.romReads),0,'discovering an orphan does not read its body');
+    assert.equal(await page.evaluate(() => window.romReads),1,'only the failed automatic reopen reads a body');
     await unnamed.click();
     await textIncludes(page,'#cartridge-notice-message','Reopen the original file or remove the entry');
     await title(page,'No ROM loaded'); await status(page,'No ROM loaded');

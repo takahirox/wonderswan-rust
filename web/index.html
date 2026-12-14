@@ -46,7 +46,13 @@
             <input id="volume" type="range" min="0" max="100" step="1" value="70" disabled />
             <output id="volume-value" for="volume" aria-live="off">70%</output>
           </div>
-          <div id="speed-controls" role="group" aria-label="Game speed">
+          <div id="speed-controls" role="group" aria-label="Rewind and playback speed">
+            <button id="hold-rewind" class="icon-button" type="button" aria-label="Hold to rewind"
+              aria-keyshortcuts="R" aria-pressed="false" title="Hold to rewind (R)" disabled>
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                <path d="M21 5v14l-9-7zm-9 0v14l-9-7z" />
+              </svg>
+            </button>
             <button id="hold-speed" class="icon-button" type="button" aria-label="Hold to change speed"
               aria-keyshortcuts="F" aria-pressed="false" title="Hold to change speed (F)" disabled>
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor"
@@ -179,6 +185,7 @@
             <p id="display-notice" role="status"></p>
             <p id="console-notice" role="status"></p>
             <p id="rtc-notice" role="status"></p>
+            <p id="session-notice" role="status"></p>
             <p id="notice" role="status"></p>
           </div>
           <div id="cartridge-notice" hidden>
@@ -210,6 +217,10 @@
             The player remembers a copy in this browser when storage is available.
             Pick it again under My cartridges, or choose Remove to delete the copy and keep your progress.
             Keep your original files. Clearing site data can erase ROM copies and progress.</p>
+          <p>On reopen, the player tries to resume your last remembered game and its Play or Pause setting.
+            It keeps a separate checkpoint about every five seconds. Closing abruptly can lose recent play.
+            The selected save target returns without loading or changing that manual save.
+            Choose Enable audio if sound needs a tap.</p>
           <p>When you open a game or save a state, the browser may grant persistent storage
             for all projects on this origin. This reduces the risk of automatic deletion
             but cannot guarantee retention, free up space, restore deleted data or prevent manual clearing.</p>
@@ -228,9 +239,12 @@
           </dl>
           <p>Click the screen to use the keyboard. Hold X and Y directions together with A, B, or Start.</p>
           <p>Choose a speed multiplier, then hold F or the speed button to apply it in windowed or fullscreen play.
-            With the speed button focused, hold Space or Enter. Audio is silent during the hold.
-            Release to return to 1× and resume audio at your usual settings. This browser remembers the multiplier, which defaults to 2×.
-            Fast speeds depend on your device.</p>
+            Sound changes speed and pitch. Release to return to 1×. This browser remembers the multiplier
+            (default 2×). Fast speeds depend on your device.</p>
+          <p>Hold R or the rewind button to go back through recent play with reversed sound.
+            Release to keep the displayed point and its save data, discarding later play.
+            A paused game stays paused. Rewind takes priority over speed. With either button focused,
+            hold Space or Enter. Mute and volume apply in both directions.</p>
           <p>Touch controls appear on small or touch screens. When you leave the tab, gameplay pauses.
             A game that was playing resumes automatically when you return, once Help is closed.
             If you chose Pause, use Resume to play again. Reset reboots the loaded cartridge and keeps saved progress.</p>
@@ -252,7 +266,7 @@
           <p id="orientation-help">Auto uses the cartridge header. Choose Horizontal or Vertical to rotate the picture and touch controls together without restarting. Your choice is saved in this browser for this cartridge’s ROM contents. Turning your phone only changes how the player fits on screen.</p>
           <p>Each keypad keeps its physical X or Y labels and keyboard bindings. Clockwise from the top, the buttons are 1, 2, 3, 4 in Horizontal and 2, 3, 4, 1 in Vertical.</p>
           <h3>Display</h3>
-          <p>Fullscreen keeps the speed controls, Save state picker, Save and Load above the picture, with the controller on touch screens.
+          <p>Fullscreen keeps rewind, speed controls, Save state picker, Save and Load above the picture, with the controller on touch screens.
             Use Exit fullscreen or Escape to return to the player. Your browser may leave fullscreen when opening a file dialog.</p>
           <p>Retro CRT adds a mask and scanlines. Clean shows sharp pixels. LCD Light adds subtle cells and persistence. LCD Authentic uses a stronger effect tailored to each console. Your choice stays in this browser. If graphics effects fail, the player uses Clean.</p>
           <p>After choosing a display effect, press Escape or click the game screen to return to gameplay input.</p>

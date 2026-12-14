@@ -17,7 +17,7 @@ export class Sound {
   private rateBias = 0;
   private outputRate = 1;
   private playing = false;
-  private suppressed = false;
+  private batch: Float32Array[] = [];
   private attempt = 0;
   private failure = "";
   private level = 70;
@@ -46,6 +46,7 @@ export class Sound {
     const preference = this.muted ? "Muted" : this.volume === 0 ? "Volume 0%" : "Sound on";
     let output = "Audio paused.";
     if (this.failure) output = `${this.failure} ${this.muted ? "Unmute" : "Tap Enable audio"} to retry; you can keep playing.`;
+    else if (this.playing && !this.muted && !this.context) output = "Tap Enable audio to start sound.";
     else if (!this.context) output = this.muted ? "Audio not started." : "Start a game to enable audio.";
     else if (this.context.state === "running") output = "Audio ready; cartridges may be silent.";
     else if (this.playing && !this.muted) output = "Audio suspended. Tap Enable audio to retry.";
@@ -133,6 +134,7 @@ export class Sound {
       try { source.stop(); } catch { /* Already ended. */ }
       source.disconnect();
     }
+    this.batch = [];
     this.sources.clear();
     this.next = 0;
     this.resetRate();
@@ -161,12 +163,6 @@ export class Sound {
     this.clearQueue();
   }
   flush() { this.resetQueue(); }
-  setSuppressed(value: boolean) {
-    if (this.suppressed === value) return;
-    this.suppressed = value;
-    this.resetQueue();
-  }
-
   private stop() {
     this.resetQueue();
     if (this.context?.state === "running") void this.context.suspend().catch(() => {});
@@ -178,18 +174,30 @@ export class Sound {
     if (!this.muted && !this.failure && this.context) void this.start();
     this.changed();
   }
-  push(samples: Float32Array, rate: number) {
-    try { this.enqueue(samples, rate); }
+  push(samples: Float32Array, rate: number, speed = 1, reverseMs = 0) {
+    try { this.enqueue(samples, rate, speed, reverseMs); }
     catch {
       this.failure = "Audio playback unavailable.";
       this.stop();
       this.changed();
     }
   }
-  private enqueue(samples: Float32Array, rate: number) {
+  private enqueue(samples: Float32Array, rate: number, speed: number, reverseMs: number) {
     const context = this.context;
-    if (!this.playing || this.muted || this.suppressed || this.failure
+    if (!this.playing || this.muted || this.failure
       || !context || context.state !== "running" || !samples.length) return;
+    // Keep the source count near the normal frame rate even at 8×.
+    if (!reverseMs && speed > 1) {
+      this.batch.push(samples.slice());
+      if (this.batch.length < Math.ceil(speed)) return;
+      samples = new Float32Array(this.batch.reduce((length, block) => length + block.length, 0));
+      let offset = 0;
+      for (const block of this.batch) {
+        samples.set(block, offset);
+        offset += block.length;
+      }
+      this.batch = [];
+    }
     const now = context.currentTime;
     // Audio completion precedes delivery of onended on a busy main thread.
     for (const [source, end] of this.sources) {
@@ -205,7 +213,12 @@ export class Sound {
       this.overruns++;
       this.clearQueue();
     }
-    if (this.next <= now) {
+    if (reverseMs) {
+      // Each preview supplies exactly one interval, including a short first
+      // step. A forward jitter reserve here would lag behind the picture.
+      this.next = Math.max(now, this.next);
+      this.outputRate = samples.length / 2 / rate / (reverseMs / 1000);
+    } else if (this.next <= now) {
       if (this.next !== 0) {
         this.underruns++;
         // A real underrun is evidence that this playback session needs more
@@ -214,7 +227,8 @@ export class Sound {
       }
       this.next = now + this.reserve;
       this.resetRate();
-    } else this.adjustRate(this.next - now, samples.length / 2 / rate);
+    } else if (speed === 1) this.adjustRate(this.next - now, samples.length / 2 / rate);
+    if (!reverseMs && speed !== 1) this.outputRate = speed;
     const length = samples.length / 2;
     const buffer = context.createBuffer(2, length, rate);
     for (let side = 0; side < 2; side++) {

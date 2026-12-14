@@ -1,3 +1,6 @@
+import { database } from "./database";
+import { isRomIdentity } from "./cartridge-library";
+
 // Browser-only storage. A ROM's content, never its name, selects its save slot.
 export async function romIdentity(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
@@ -35,6 +38,10 @@ export class Saves {
         : "This cartridge's local save could not be read. Its stored data will be preserved; changes this session cannot be saved.");
       return null;
     }
+  }
+  rewindRecord(key: string, data: Uint8Array) {
+    this.previous.delete(key);
+    return nativeRecord(key, data, this.blocked, encodeSave);
   }
   store(key: string, data: Uint8Array) {
     if (!data.length || this.blocked.has(key)) return;
@@ -78,6 +85,9 @@ export class RtcRecords {
       this.report("This cartridge’s clock record could not be restored. Its stored record will be preserved.");
     }
   }
+  rewindRecord(key: string, bytes: Uint8Array) {
+    return nativeRecord(key, bytes, this.blocked, encodeRtc);
+  }
   store(key: string, bytes: Uint8Array) {
     if (!bytes.length || this.blocked.has(key)) return;
     try {
@@ -85,5 +95,98 @@ export class RtcRecords {
     } catch {
       this.report(writeWarning("clock"));
     }
+  }
+}
+
+function nativeRecord(key: string, bytes: Uint8Array, blocked: Set<string>, encode: (bytes: Uint8Array) => string) {
+  if (!bytes.length) return;
+  if (blocked.has(key)) throw new Error("Unreadable native save.");
+  return { key, previous: localStorage.getItem(key), value: encode(bytes) };
+}
+
+// localStorage has no multi-key transaction. Read and encode every record
+// first, then undo earlier writes if a later one fails in the same turn.
+export function commitRewind(...records: ReturnType<typeof nativeRecord>[]) {
+  const written = [];
+  try {
+    for (const record of records) {
+      if (!record || record.value === record.previous) continue;
+      localStorage.setItem(record.key, record.value);
+      written.push(record);
+    }
+  } catch (error) {
+    for (const { key, previous } of written.reverse()) {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+    throw error;
+  }
+}
+
+const sessionKey = "wonderswan:session:v1";
+const resume = database("wonderswan-rust:resume", "Resume", db => db.createObjectStore("checkpoint"));
+
+interface Session {
+  key: string;
+  model: string;
+  clock: string;
+  playing: boolean;
+  target: string | null;
+  timeline: string;
+}
+interface Checkpoint {
+  timeline: string;
+  bytes: Uint8Array;
+  time: number;
+}
+
+export function readSession(): Session | null {
+  const text = localStorage.getItem(sessionKey);
+  if (text === null) return null;
+  const session = JSON.parse(text);
+  if (!isRomIdentity(session?.key) || !["mono", "color", "crystal"].includes(session.model)
+    || !["auto", "absent"].includes(session.clock) || typeof session.playing !== "boolean"
+    || typeof session.timeline !== "string") throw new Error("Invalid session.");
+  if (typeof session.target !== "string") session.target = null;
+  return session;
+}
+
+export async function readCheckpoint(timeline: string): Promise<Checkpoint> {
+  const request = await resume("checkpoint", "readonly", tx => tx.objectStore("checkpoint").get("last"));
+  const saved = request.result;
+  if (saved?.timeline !== timeline || !(saved.bytes instanceof Uint8Array)
+    || !Number.isSafeInteger(saved.time) || saved.time < 0) throw new Error("Invalid checkpoint.");
+  return saved;
+}
+
+// The small session pointer is synchronous, including paused selection changes.
+// A new timeline invalidates an older in-flight write even for the same ROM.
+export class ResumeWriter {
+  private pending?: Checkpoint;
+  private writing = false;
+  constructor(private report: (message: string) => void) {}
+
+  save(session: Session, capture: () => Uint8Array, time: number) {
+    try {
+      localStorage.setItem(sessionKey, JSON.stringify(session));
+      this.pending = { timeline: session.timeline, bytes: capture(), time };
+      if (!this.writing) void this.drain();
+    } catch {
+      this.report("Could not remember this session.");
+    }
+  }
+
+  private async drain() {
+    this.writing = true;
+    while (this.pending) {
+      const next = this.pending;
+      this.pending = undefined;
+      try {
+        await resume("checkpoint", "readwrite", tx => tx.objectStore("checkpoint").put(next, "last"));
+      } catch {
+        this.report("Could not save automatic resume data.");
+      }
+    }
+    this.writing = false;
   }
 }

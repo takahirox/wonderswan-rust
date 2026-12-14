@@ -1,4 +1,4 @@
-import { deleteState, readState, statePage, writeState, type StateEntry } from "./state-history";
+import { deleteState, readState, statePage, stateTarget, writeState, type StateEntry } from "./state-history";
 
 const element = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#${id}`)!;
 const formatTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
@@ -11,6 +11,7 @@ interface StateControls {
   onBusy: () => void;
   onOpen: () => void;
   onLoad: () => void;
+  onSelection: () => void;
   capture: () => Promise<{ bytes: Uint8Array; thumbnail: Blob; timestamp: number }>;
   inspect: (bytes: Uint8Array) => Promise<Blob>;
   restore: (bytes: Uint8Array) => void;
@@ -93,6 +94,7 @@ export function statePicker(controls: StateControls) {
     if (entry) selections.set(scope, entry);
     else selections.delete(scope);
     refresh();
+    controls.onSelection();
     dialog.close();
   }
 
@@ -159,7 +161,10 @@ export function statePicker(controls: StateControls) {
         });
         const confirm = button("Confirm delete", () => void run(async () => {
           await deleteState(entry);
-          if (selected === entry.id) selections.delete(scope);
+          if (selected === entry.id) {
+            selections.delete(scope);
+            controls.onSelection();
+          }
           await showPage(scope, keys);
           feedback("Save state deleted.", true);
         }));
@@ -217,6 +222,7 @@ export function statePicker(controls: StateControls) {
     const entry = { scope, id: selections.get(scope)?.id ?? crypto.randomUUID(), timestamp, thumbnail };
     await writeState(entry, bytes);
     selections.set(scope, entry);
+    controls.onSelection();
     feedback("Save state saved.", true);
   }));
   load.addEventListener("click", () => void run(async scope => {
@@ -244,6 +250,13 @@ export function statePicker(controls: StateControls) {
   });
 
   return {
+    get target() { return selections.get(controls.scope() ?? "")?.id ?? null; },
+    async restoreTarget(id: string) {
+      const scope = controls.scope()!;
+      const entry = await stateTarget(scope, id);
+      if (!entry) throw new Error("Missing state.");
+      selections.set(scope, entry);
+    },
     get open() { return dialog.open; },
     get busy() { return busy; },
     refresh,

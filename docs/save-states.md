@@ -80,6 +80,61 @@ termination can affect persistence. Use exports to keep copies outside
 browser storage. Deleting a state or removing a remembered ROM leaves
 the ordinary save records available.
 
+## Rewind and resume
+
+During forward play the browser captures a complete version 1 state every
+eight frames. Each snapshot owns the interleaved Float32 stereo blocks up
+to the next capture, including a partial last interval. The player evicts
+whole intervals from the oldest end when these buffers exceed 64 MiB.
+It keeps no preview images. A failed capture disables rewind for that timeline
+while ordinary play continues.
+
+During a hold the player decodes a candidate, displays its framebuffer and
+frees it. Each full step takes about 60 ms. Shorter intervals take proportionally
+less time. Sound runs backward in stereo pairs. Release installs the displayed
+snapshot with the usual RTC rebase and writes the cartridge, attached clock
+and physical console records. The player keeps a prepared copy of the live
+machine until the writes succeed. On a write failure it rolls back any earlier
+writes in that turn, restores the live machine and retains the history.
+
+The localStorage key `wonderswan:session:v1` remembers the ROM identity,
+model, clock setting, playback intent, manual target ID and timeline ID.
+The version 1 `wonderswan-rust:resume` IndexedDB database holds one replaceable
+`last` record in `checkpoint`. One write can run at a time, with at most the
+latest pending snapshot queued. Replacing the game or timeline changes the ID
+so an older write cannot restore a previous branch. History, generated audio,
+host input, fullscreen and active speed holds stay out of this record.
+
+Startup verifies the remembered ROM and loads native progress first. It checks
+the manual target separately in the ROM and model scope. A missing target
+selects **New state**. The automatic snapshot must pass normal validation and
+match the current native cartridge, console and clock bytes. Both clocks are
+compared at the same wall time, advancing from the checkpoint time to include
+time away. On a mismatch the player keeps the current native data. Resume is
+best effort. An abrupt exit can lose changes since the last successful write.
+Keep manual exports for backups.
+
+## Issue #164 validation
+
+The production Wasm and frontend builds passed, along with `npm run test:browser`,
+`npm run test:compat`, `npm run test:pwa` and the existing `audio-queue.mjs`
+queue and drift regressions. Coverage included all three models, native write
+rollback, stale checkpoint rejection, paused target selection, offline reopening
+and the PWA update lifecycle.
+
+On the local production build in headless Chromium 156.0.8078.4 (macOS arm64),
+20 seconds of controlled play with the CC0 horizontal keypad cartridge ran
+1,509 frames. The player retained 189 snapshots (389,605 bytes) and 3,838,896
+bytes of stereo PCM, about 4.03 MiB combined. Stepping through all 189 previews
+and releasing restored frame zero. This measures the fixture with controlled
+timers. Available history depends on the game and snapshot size.
+
+A separate run with the CC0 SRAM32 cartridge captured 24 frames while muted.
+After unmuting, Web Audio scheduled three non-silent 60 ms reverse buffers,
+had zero active sources at exhaustion and returned to forward playback on
+release. These checks measured scheduled PCM. Listening on the published
+player and verifying Pages deployment remain post-merge checks.
+
 ## Issue #150 validation
 
 The checks used the repository's original CC0 cartridges and the local
