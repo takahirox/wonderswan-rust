@@ -11,7 +11,12 @@ corrected rules for ordinary two-byte decoding are:
 
 Control/fixed bits are preserved, including incoming IF. Execution components
 remain 16 for AAM and 1 for AAD, plus the existing fetch accounting. Neither
-handler advances devices directly. The zero-base AAM fault path is unchanged.
+handler advances devices directly.
+
+AAM with base zero leaves AX intact and takes vector 0. Entry saves the
+incoming FLAGS and the IP following the immediate byte, then clears live
+IF and TF. A plain IRET resumes at the next instruction. The fault still
+costs 16 execution clocks plus fetch, vector and stack transfers.
 
 The instruction-specific evidence is the pinned independent
 [WSCPUTest report](https://github.com/FluBBaOfWard/WSCPUTest/blob/245b12c06dede4a2bb9c04c942ebca2044ba4930/README.md#aam--cvtbd-88)

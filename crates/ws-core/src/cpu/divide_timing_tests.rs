@@ -522,7 +522,7 @@ fn division_faults_keep_baseline_charge_frame_registers_and_history() {
                 b.ram[..4].copy_from_slice(&[0, 3, 0, 0]);
                 b.ram[0x300] = 0xcf;
                 let mut ram = b.ram.clone();
-                ram[0x1ffa..0x2000].copy_from_slice(&[0, 0x10, 0, 0, 0xd7, 0xff]);
+                ram[0x1ffa..0x2000].copy_from_slice(&[2, 0x10, 0, 0, 0xd7, 0xff]);
                 // Baseline policy: width residual + 2 fetches + 5 vector/stack
                 // transfers. This does not assert silicon fault correctness.
                 assert_eq!(c.step(&mut b).unwrap(), cost);
@@ -536,7 +536,7 @@ fn division_faults_keep_baseline_charge_frame_registers_and_history() {
                 assert!(b.ram == ram);
                 assert!(!c.halted);
                 assert_eq!(c.step(&mut b).unwrap(), 11);
-                assert_eq!((c.ip, c.flags, c.registers[4]), (0x1000, 0xffd7, 0x2000));
+                assert_eq!((c.ip, c.flags, c.registers[4]), (0x1002, 0xffd7, 0x2000));
                 assert_eq!(c.multiplication_overflow, history);
             }
         }

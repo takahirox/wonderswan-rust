@@ -15,10 +15,10 @@ commercial software will run or that timing matches a physical console.
 | Models | WonderSwan mono; WonderSwan Color; SwanCrystal (default) | Mono has 16 KiB internal RAM; color-enabled models have 64 KiB. WSC/Crystal share graphics architecture. A0 exposes live ROM controls and fixed model/status bits; 62 distinguishes WSC/Crystal. LCD panel characteristics are not simulated. |
 | Startup | Built-in original CC0 IPL for each physical model, CPU reset vector and read-only IPL overlay, RAM-resident lockout and cartridge entry | Preserves the established cartridge-entry vectors. Startup graphics, sound, settings menu, boot counters, cartridge authentication and pin straps are outside the implemented subset. |
 | Header | Named entry/maintenance/publisher/model/ID/version/protection/size/save/orientation/ROM width/wait/mapper/checksum fields | Independent errors include bad field/value, declared/file size or checksum. Reserved flags and unknown model/save/mapper codes fail. Firmware authentication is absent. |
-| ROM | Header-declared 128 KiB–16 MiB common interface, including raw 3/6 MiB; up to 64 MiB with mapper 01 | Exact raw file length and checksum required. 3/6 MiB top-align in rounded 4/8 MiB spaces; synthetic leading region reads FF by policy, not electrical certification. ROM is read-only. Header 00 identifies a common interface, not proof of a physical 2001 chip (KARNAK also uses 00). Pocket Challenge board features unsupported. |
+| ROM | Header-declared 128 KiB–16 MiB common interface, including raw 3/6 MiB; up to 64 MiB with mapper 01 | Exact raw file length required. A stored checksum of 0000 means no checksum was provided. Every nonzero checksum must match. 3/6 MiB top-align in rounded 4/8 MiB spaces; synthetic leading region reads FF by policy, not electrical certification. ROM is read-only. Header 00 identifies a common interface, not proof of a physical 2001 chip (KARNAK also uses 00). Pocket Challenge board features unsupported. |
 | Common banking | C0 linear 1 MiB bank, C1 save 64 KiB bank, C2/C3 64 KiB ROM banks | Address bus wraps at 20 bits. ROM addresses wrap within rounded power-of-two capacity; saves mirror their power-of-two size. Only upper 768 KiB of each linear bank is visible at 40000–FFFFF. |
 | SRAM | Codes 01/02: 32 KiB; 03: 128 KiB; 04: 256 KiB; 05: 512 KiB; FF initialization, byte reads/writes and C1 banking | Cartridge SRAM is battery-backed, separate from zero-initialized internal volatile RAM. Code 01 follows the current hardware survey (32 KiB), not older 8 KiB descriptions. No-save region reads FF and ignores writes. |
-| External EEPROM | 10: 128 B, 50: 1024 B, 20: 2048 B; C4/C5 data, C6/C7 command, C8/C9 control/status | Word organization, separate read/write buffers, WEN/WDS, READ/WRITE/ERASE, WRAL/ERAL, abort/invalid controller combinations, write latch and busy/done status. Fixed 32-clock read / 3072-clock programming latency, not analogue-accurate. Writes start disabled. 2001's stale read-done quirk is retained. Internal EEPROM uses a separate controller below. |
+| External EEPROM | 10: 128 B, 50: 1024 B, 20: 2048 B; C4/C5 data, C6/C7 command, C8/C9 control/status | Word organization, separate read/write buffers, abort/invalid controller combinations, write latch and busy/done status. WEN/WDS shift the command in 16 clocks. READ takes 32 clocks. WRITE/ERASE/WRAL/ERAL use a fixed 3072-clock approximation. Without a cartridge EEPROM, C4–C9 ignore writes and read FF by emulation policy. Writes start disabled. 2001's stale read-done quirk is retained. Internal EEPROM uses a separate controller below. |
 | Internal EEPROM | Mono 128 B; Color and Crystal independently 2048 B, retained in mono mode; BA/BB data, BC/BD command, BE status/control; ordinary READ/WRITE, WEN/WDS and sticky settings protection | Six-bit mono / ten-bit Color command addresses follow active mode. BF reads zero and ignores writes. Direct ERASE, WRAL/ERAL and silicon edge cases remain unsupported; see detailed policies below. |
 | Bandai 2003 | CA/CB RTC transport with independent optional S-3511A attachment; CC/CD four GPO directions/data; CE read-only ROM mapping into save area; CF alias of C0; D0/D2/D4 low banks alias C1/C2/C3; D1/D3/D5 high two bits | RTC commands 10–1B use host byte counts 1,1,1,1,7,7,3,3,2,2,2,2, including reset. Terminal READY contains the final read byte with ACTIVE clear; writes preload their first byte; command start ignores READY. The 64-clock scheduled stage is an approximation. Absent RTC reads FF. See [source reconciliation](rtc-transport.md). Equipped clocks implement retained BCD calendar/status/reset and host-injected time; see [attachment/time/storage policy](rtc-calendar.md). Retail detection, alarm/periodic IRQ delivery and cartridge IRQ wiring remain unavailable, as do attached GPO peripherals, flash programming and lockout handshake. Invalid commands/control values and self-flash writes fail explicitly. |
 | Nonvolatile browser saves | localStorage per SHA-256 of complete ROM bytes, automatic once/second, on pause/hide/pagehide, before replacing a ROM | Reset/model changes preserve in-memory saves. Reload/reopen requires reselecting local ROM. No ROM/save upload or server storage. Corrupt/size-mismatched slots are preserved and not overwritten; denied/full storage shows a notice. Browser profile clearing/private-session expiry removes browser data. No import/export UI. |
@@ -29,7 +29,7 @@ commercial software will run or that timing matches a physical console.
 | Timing | Shared 3.072 MHz clock, 256 clocks/line, programmable T+1 lines/frame (159 at cartridge entry), 144 visible; actual raster-wrap frame progression | Per-instruction execution cost + fetch/data/I/O transfers, live A0 ROM waits, SRAM/cartridge-I/O waits, aligned internal RAM/documented I/O word pairs and 16-bit ROM reads, branch/shift/multiply/divide/interrupt costs. Ordinary IN/OUT uses six decoded clocks including its normal transfer, plus explicit fetch and additional transfer/wait charges; see [reconciliation and limits](ordinary-io-timing.md). Internal byte/even-word/odd-word costs are 1/1/2. Aligned 16-bit cartridge instruction fetches can supply two sequential bytes. Instructions and DMA words advance the scheduler at their boundaries. [Internal transfers](internal-word-timing.md) and [cartridge fetch timing](lcd-timing.md#sequential-rom-fetch-timing-issue-119). |
 | General DMA | Color/Crystal registers 40–42 source, 44–45 destination, 46–47 byte length, 48 control; increment/decrement word copies from RAM or mapped fast 16-bit ROM to internal RAM | Engine requires 60.7 color enable; mono rejects all GDMA register I/O. CPU and IRQ delivery stall for 5 + 2 × copied words on the existing clock. SRAM, byte-wide ROM, wait-state ROM and unmapped ROM stop at the first invalid source word; zero/initially invalid requests cost no DMA clocks. SDMA shares the clock and takes priority over the next GDMA word; see semantics below. |
 | Sound DMA | Color/Crystal 4A–4C source, 4E–50 length, 52 control; byte transfers to Channel 2 or Hyper Voice, all four rates, hold/repeat/direction and bytewise repeat shadows | 20-bit counters and current RAM/ROM/SRAM mapper path, including slow/byte-wide sources. Phase 117 mod 128 reserves 6 + source access clocks every enabled tick; CPU/IRQ/GDMA resume at instruction/word boundaries. Reserved 4D/51 read zero, ignore writes. See timing and readback policies below. |
-| Hyper Voice | Color/Crystal signed 16-bit output latches 64–67; alternating CPU 8-bit input at 69; DMA stereo/mono routing; 6A conversion/shift/rate/enable and 6B layout/reset | All eight divisors, signed/unsigned/unsigned-negated/ignored extension. Headphone-only 16-bit wrapping addition. Direct CPU write to internal left latch 68 and unknown 6B low-nibble controls rejected. See semantics below. |
+| Hyper Voice | Color/Crystal signed 16-bit output latches 64–67; alternating CPU 8-bit input at 69; DMA stereo/mono routing; 6A conversion/shift/rate/enable and 6B layout/reset | All eight divisors, signed/unsigned/unsigned-negated/ignored extension. Headphone-only 16-bit wrapping addition. Direct CPU writes to 68 are ignored. Unknown 6B low-nibble controls are rejected. See semantics below. |
 | Backgrounds | Screen 1 and 2 maps, independent wrapping scroll, flips, palettes, color tile banks; inclusive inside/outside Screen 2 window | Scanline composition retains pixel identities; final shade/color translation follows one line later, including row 143 during line 144. Sampling and transition policies: [LCD pipeline](lcd-timing.md#one-line-shadecolor-translation-issue-37). No subpixel effects. |
 | Sprites | VBlank captures the 128-entry table and its first/count range. The renderer applies the 32-per-line limit, clipped entries, list priority, Screen 2 priority, palettes 8–15, flips, coordinate wrapping and the sprite window. | Capture occurs atomically at line 144. Tile indices use tile bank 0. [Sprite range timing](lcd-timing.md#sprite-range-capture-issue-121) |
 | Mono video | 2bpp interleaved planar tiles at 2000–3FFF; palette ports 20–3F and shade LUT 1C–1F; LCD enable 14; grayscale RGBA 224×144 | No LCD ghosting, icons, contrast/panel response or gamma simulation. |
@@ -37,8 +37,20 @@ commercial software will run or that timing matches a physical console.
 | Sound | Four 32×4-bit wavetable channels; channel 2 unsigned PCM/voice volume; channel 3 signed ordinary/fast sweep with wrap; channel 4 eight LFSR tap modes/reset | 80–94 documented bit masks, 95 clearing/FAST_SWEEP control/readback, 96–9B 10/11-bit legacy mixer readbacks, 9E speaker volume; 24 kHz stereo clock, bounded 200 ms queue. Headphone 16-bit and speaker 8-bit adders wrap; speaker main volume uses a linear approximation. HOLD_CH/other debug controls remain rejected. Analogue filters/volume levels are approximate. |
 | Browser sound | Default-on sound preference, Mute/Unmute and 0–100% volume, gesture activation, Web Audio buffers, high-pass DC removal, bounded queue, reused single AudioContext | Pause/restart/hide clears scheduled sources; failures show a notice and keep gameplay usable. No output loop while paused. Headless buffer validation does not certify physical speaker quality. |
 | Input | B5 active-high keypad matrix (yyyy xxxx bas0); independent X/Y/action keyboard and touch controls, union of simultaneous sources | Exact keypad IRQ timing remains approximate. Sound and power buttons and accessories are unsupported. |
-| Peripheral initialization | B7 low-battery NMI enable and B3 serial control/status for a disconnected, idle UART | B7 retains bit 4. B3 retains enable and baud selection and reports transmit ready while enabled. The receive buffer remains empty with no overrun. Serial data at B1, link transfers, UART interrupts, and low-battery NMI delivery are unsupported. |
+| Peripheral initialization | B7 low-battery NMI enable and B3 serial control/status for a disconnected, idle UART | B7 retains bit 4. B3 retains enable and baud selection and reports transmit ready while enabled. The receive buffer remains empty with no overrun. B1 discards transmitted bytes without changing B3. B1 reads, link transfers, UART interrupts and low-battery NMI delivery remain unsupported. |
 | Orientation | Wasm `orientation()` returns `horizontal` by default or `vertical` from parsed header bit 0; browser portrait presentation rotates counterclockwise | Core framebuffer and canvas backing remain 224×144; portrait footprint 144:224, unchanged raw button identities and ROM/save bytes. Header selection only; runtime orientation signaling is unsupported. |
+
+## Register access during startup and resume
+
+Writes to the current line (02), sound monitors (92–93 and 96–9B), timer
+counters (A8–AB) and interrupt status (B4) have no effect. Aligned word OUTs
+at 92, 96, 98, 9A, A8 and AA cost one transfer, just like word INs. Only a
+write to B6 acknowledges the selected interrupt requests. Reads of write-only
+B6 return zero by emulation policy, even with a pending interrupt.
+
+On Color and Crystal, writes to 62 with bit 0 clear are ignored. Setting bit 0
+requests power off and raises an explicit error. Mono rejects writes to both
+62 and 68.
 
 ## Keypad controls and portrait presentation
 
@@ -80,8 +92,8 @@ Raw bytes remain unchanged. Header size/checksum, core/Wasm `load_rom` return
 length and `rom_len`, and browser SHA-256 save identity all describe the exact
 original image, excluding synthetic fill. Files padded to a different length
 while retaining their original size header are rejected with a declared/file
-size diagnostic. Unsupported sizes/fields, mapper limits, checksums and model
-restrictions retain their existing validation.
+size diagnostic. Unsupported sizes/fields, mapper limits and model restrictions
+retain their existing validation.
 
 The previous power-of-two-only restriction and leading-padding advice could not
 load a valid raw 3/6 MiB image. [Wonderful linker placement documentation](https://wonderful.asie.pl/wiki/doku.php?id=wswan:guide:memory_management)
@@ -253,8 +265,8 @@ left-only, right-only or both. A one-sided DMA write preserves the other input.
 Writing 6B.4 resets the next alternating input to left; it is a strobe, not an
 output clear. 6B.7 is reserved/masked and the layout bits read back; the unknown
 low nibble is rejected when nonzero, with a diagnostic. The sound diagram shows
-68 as the internal left input; direct CPU writes to 68 have no documented
-semantics and remain explicitly unsupported. Reads expose the input/output
+68 as the internal left input. Direct CPU writes to 68 leave the input latches
+and the alternating write position unchanged. Reads expose the input/output
 latches and 6A control; electrical readback/reset-strobe details beyond the
 reference are deterministic policies, not independently measured hardware facts.
 
@@ -312,7 +324,8 @@ Implemented with generic operands, not ROM-specific dispatch:
   native/production-browser evidence](shift-rotate-timing.md). Full prefetch and
   effective-address hazards remain gaps.
 - Unsigned/signed MUL/IMUL, immediate IMUL, DIV/IDIV with zero/quotient-overflow
-  vector 0; AAM zero-base fault. Fault return points at the instruction start.
+  vector 0. AAM with base zero also takes vector 0. These faults and BOUND
+  (vector 5) save the IP immediately after the complete instruction.
   Multiplication clears AF/PF/SF; signed forms (including 69/6B) set ZF on all
   models. Unsigned ZF clears on physical WonderSwan and sets on Color/Crystal,
   independently of graphics mode. Products, CF/OF and control flags retain their
@@ -342,9 +355,9 @@ Implemented with generic operands, not ROM-specific dispatch:
 - DAA/DAS, AAA/AAS, AAM/AAD; CF/PF/AF/ZF/SF/OF arithmetic; logical AF cleared.
   Successful AAM clears AF/CF/OF and derives SZP from remainder AL; AAD truncates
   AH × immediate base to a byte, adds original AL, clears AH and takes all six
-  arithmetic flags from that final byte ADD. Control/fixed bits and zero-base
-  AAM fault handling are preserved on all models and across supported graphics
-  modes. See [conversion correction and evidence limits](conversion-flags.md).
+  arithmetic flags from that final byte ADD. Successful conversions preserve
+  control and fixed bits on all models and across supported graphics modes.
+  See [conversion correction and evidence limits](conversion-flags.md).
   AAA/AAS mask AL before independent byte adjustment, preserving AH byte wrapping.
   PF is set, OF cleared, AF/CF/ZF equal the incoming-AF-or-nibble adjustment
   condition, and SF is its inverse; these are not ordinary result SZP flags.

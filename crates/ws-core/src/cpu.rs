@@ -368,10 +368,6 @@ impl Cpu {
         self.ip = target_ip;
         self.segments[1] = target_cs;
     }
-    fn divide_fault(&mut self, bus: &mut Bus, start: u16) {
-        self.ip = start;
-        self.interrupt(bus, 0);
-    }
     fn shift(&mut self, op: u8, mut value: u16, count: u8, wide: bool) -> Result<u16, Error> {
         if op == 6 {
             return Err(Error::new("Unsupported shift extension /6."));
@@ -974,7 +970,6 @@ impl Cpu {
                 let lo = self.read(bus, Operand::Memory(s, o), true) as i16;
                 let hi = self.read(bus, Operand::Memory(s, o.wrapping_add(2)), true) as i16;
                 if v < lo || v > hi {
-                    self.ip = start;
                     trap = false;
                     self.interrupt(bus, 5);
                 }
@@ -1151,7 +1146,7 @@ impl Cpu {
                 let base = self.byte(bus) as u16;
                 if base == 0 {
                     trap = false;
-                    self.divide_fault(bus, start);
+                    self.interrupt(bus, 0);
                 } else {
                     let al = self.reg(0, false);
                     self.set_reg(4, false, al / base);
@@ -1308,7 +1303,7 @@ impl Cpu {
                             }
                         } else {
                             trap = false;
-                            self.divide_fault(bus, start);
+                            self.interrupt(bus, 0);
                             // Preserve the baseline fault policy independently;
                             // exact exceptional timing remains unresolved.
                             execution = if wide { 32 } else { 24 };
@@ -1950,7 +1945,7 @@ mod compatibility_tests {
             assert_eq!(c.ip, 0x300);
             assert_eq!(c.segments[1], 0);
             assert_eq!(c.registers[4], 0x1ffa);
-            assert_eq!(word(&b, 0x1ffa), 0x1000);
+            assert_eq!(word(&b, 0x1ffa), 0x1002);
             assert_eq!(word(&b, 0x1ffe), IF | CF | 0xf002);
             assert_eq!(c.flags & IF, 0);
             assert_eq!(c.registers[0], ax);

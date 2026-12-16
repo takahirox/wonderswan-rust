@@ -195,7 +195,7 @@ fn conversions_runtime_modes_normal_scheduler_advances_shared_devices_once() {
 }
 
 #[test]
-fn aam_zero_base_keeps_existing_fault_stack_and_return_behavior() {
+fn aam_zero_base_stacks_next_ip_and_returns_with_flags_restored() {
     for (model, mode) in modes() {
         let mut b = Bus::for_test(model);
         if model != Model::Mono {
@@ -217,11 +217,9 @@ fn aam_zero_base_keeps_existing_fault_stack_and_return_behavior() {
         assert_eq!(c.registers, registers);
         assert_eq!(c.ip, 0x300);
         assert_eq!(c.flags, 0xfcd7);
-        assert_eq!(&b.ram[0x1ffa..0x2000], &[0, 0x10, 0, 0, 0xd7, 0xff]);
+        assert_eq!(&b.ram[0x1ffa..0x2000], &[2, 0x10, 0, 0, 0xd7, 0xff]);
         assert_eq!(cost, 16 + b.accesses.get());
         assert_eq!(b.cycles, 0);
-        // Model a handler advancing saved IP past both bytes, then IRET.
-        b.ram[0x1ffa..0x1ffc].copy_from_slice(&[2, 0x10]);
         c.step(&mut b).unwrap();
         assert_eq!(
             (c.ip, c.flags, c.registers[0], c.registers[4]),

@@ -151,7 +151,8 @@ impl Cartridge {
         let actual = bytes[..bytes.len() - 2]
             .iter()
             .fold(0u16, |sum, b| sum.wrapping_add(*b as u16));
-        if checksum != actual {
+        // A zero field means the image supplies no checksum.
+        if checksum != 0 && checksum != actual {
             return Err(Error::new(format!(
                 "Cartridge checksum mismatch: header {checksum:04X}, calculated {actual:04X}."
             )));
@@ -255,6 +256,10 @@ pub(crate) mod tests {
             .unwrap_err()
             .to_string()
             .contains("checksum"));
+        r[131072 - 2..].fill(0);
+        let c = Cartridge::parse(&r).unwrap();
+        assert_eq!(c.header.checksum, 0);
+        assert_eq!(&*c.bytes, r.as_slice());
         for code in [0, 1, 2, 3, 4, 5, 0x10, 0x20, 0x50] {
             let c = Cartridge::parse(&rom(131072, code, 0)).unwrap();
             assert_eq!(c.save.len(), c.header.save.len());
