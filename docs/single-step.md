@@ -64,7 +64,7 @@ are clear. No handler opcode executes as part of entry.
 | Sustained HALT idle or DMA-only step | No new instruction, no TF sample/entry; preserve CPU state. |
 | Pending eligible external IRQ before instruction, IF/TF set | IRQ entry before executing application code; save current IP and IF/TF once. IRET restores stepping; no trap around IRQ entry. |
 | IRQ becomes eligible at a TF boundary | External IRQ wins; saved post-instruction IP/FLAGS, no second trap frame. |
-| INT/INTO/BOUND/divide fault with TF set | Only synchronous vector entry. Preserve existing division-fault restart IP/results; IRET does not invent a trap in the handler. |
+| INT/INTO or a BOUND, DIV, IDIV or zero-base AAM fault with TF set | Only the synchronous vector is taken. The saved IP points past the complete instruction. IRET restores TF and stepping resumes with the next instruction. |
 
 REP element cadence is an integration inference supported by the related manual's
 repeat operation (execute primitive, decrement count, reexecute) and ares's

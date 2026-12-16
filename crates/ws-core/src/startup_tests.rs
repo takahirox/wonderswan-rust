@@ -8,6 +8,30 @@ const MODELS: [(Model, u16, u8); 3] = [
     (Model::Crystal, 0xfe00, 0x83),
 ];
 
+#[test]
+fn cartridge_continues_after_zero_divisor_with_iret_only_handler() {
+    let mut rom = cartridge::tests::rom(131072, 0, 0);
+    let program = [
+        0x31, 0xc0, // XOR AX, AX
+        0x8e, 0xd8, // MOV DS, AX
+        0xc7, 0x06, 0, 0, 0, 3, // Vector 0 offset 0300
+        0xa3, 2, 0, // Vector 0 segment 0000
+        0xc6, 0x06, 0, 3, 0xcf, // IRET at 0000:0300
+        0xb3, 0, // MOV BL, 0
+        0xf6, 0xf3, // DIV BL
+        0xb8, 0x34, 0x12, // MOV AX, 1234
+        0xf4, // HLT
+    ];
+    rom[65536..65536 + program.len()].copy_from_slice(&program);
+    cartridge::tests::checksum(&mut rom);
+    let mut m = Machine::new(Model::Crystal);
+    m.load_rom(&rom).unwrap();
+    m.run_frame().unwrap();
+    assert!(m.cpu.halted);
+    assert_eq!(m.cpu.registers[0], 0x1234);
+    assert_eq!(m.cpu.registers[4], 0x2000);
+}
+
 impl Machine {
     /// Run the real IPL and stop immediately before the first cartridge fetch.
     pub(crate) fn boot_to_cartridge(&mut self) {

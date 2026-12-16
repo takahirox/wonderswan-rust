@@ -14,23 +14,25 @@ pub(crate) struct Eeprom {
     pending: Option<(u32, u16, u16, u8)>,
 }
 impl Eeprom {
-    fn command_mode(command: u16, size: usize) -> Option<u8> {
+    fn decode_command(command: u16, size: usize) -> Option<(u8, u32)> {
         let bits = if size == 128 { 6 } else { 10 };
         let op = (command >> bits) & 3;
         let sub = (command >> (bits - 2)) & 3;
         (command >> (bits + 2) == 1).then_some(match op {
-            2 => 0x10,
-            1 => 0x20,
-            3 => 0x40,
-            _ if sub == 1 => 0x20,
-            _ => 0x40,
+            2 => (0x10, 32),               // READ
+            1 => (0x20, 3072),             // WRITE
+            3 => (0x40, 3072),             // ERASE
+            _ if sub == 1 => (0x20, 3072), // WRAL
+            _ if sub == 2 => (0x40, 3072), // ERAL
+            _ => (0x40, 16),               // WEN/WDS shift only the command bits.
         })
     }
 
     pub fn valid_snapshot(&self, kind: SaveKind) -> bool {
         match kind {
             SaveKind::Eeprom(size) => self.pending.is_none_or(|(remaining, command, _, mode)| {
-                Self::command_mode(command, size) == Some(mode)
+                // Older snapshots may still have up to 3072 clocks left on WEN/WDS.
+                Self::decode_command(command, size).is_some_and(|(expected, _)| expected == mode)
                     && (1..=if mode == 0x10 { 32 } else { 3072 }).contains(&remaining)
             }),
             _ => {
@@ -56,9 +58,7 @@ impl Eeprom {
     }
     pub fn write(&mut self, port: u16, value: u8, cart: &Cartridge) -> Result<(), Error> {
         if !matches!(cart.header.save, SaveKind::Eeprom(_)) {
-            return Err(Error::new(
-                "Cartridge EEPROM access requires an EEPROM save type.",
-            ));
+            return Ok(());
         }
         match port {
             0xc4 => self.data = (self.data & 0xff00) | value as u16,
@@ -74,24 +74,21 @@ impl Eeprom {
                 if self.pending.is_some() {
                     return Err(Error::new("Cartridge EEPROM controller is busy."));
                 }
-                if Self::command_mode(self.command, cart.save.len()) != Some(mode) {
+                let Some((_, clocks)) = Self::decode_command(self.command, cart.save.len())
+                    .filter(|&(expected, _)| expected == mode)
+                else {
                     return Err(Error::new(format!(
                         "Unsupported EEPROM command {:#06x} / control {value:#04x} for {} bytes.",
                         self.command,
                         cart.save.len()
                     )));
-                }
+                };
                 if (cart.header.mapper == Mapper::Common && mode != 0x10)
                     || (cart.header.mapper == Mapper::Bandai2003 && mode == 0x10)
                 {
                     self.done = false;
                 }
-                self.pending = Some((
-                    if mode == 0x10 { 32 } else { 3072 },
-                    self.command,
-                    self.data,
-                    mode,
-                ));
+                self.pending = Some((clocks, self.command, self.data, mode));
             }
             0xc9 => {}
             _ => unreachable!(),
@@ -147,12 +144,28 @@ mod tests {
         e.write(0xc4, v as u8, c).unwrap();
         e.write(0xc5, (v >> 8) as u8, c).unwrap();
     }
+    fn finish(e: &mut Eeprom, c: &mut Cartridge, clocks: u32) {
+        e.tick(clocks - 1, c);
+        assert_eq!(e.read(0xc8) & 2, 0);
+        e.tick(1, c);
+        assert_eq!(e.read(0xc8) & 2, 2);
+    }
     fn read(e: &mut Eeprom, c: &mut Cartridge, cmd: u16) -> u16 {
         command(e, c, cmd, 0x10);
         assert_eq!(e.read(0xc8) & 2, 0);
-        e.tick(32, c);
+        finish(e, c, 32);
         assert_eq!(e.read(0xc8) & 3, 3);
         u16::from_le_bytes([e.read(0xc4), e.read(0xc5)])
+    }
+    #[test]
+    fn legacy_pending_wen_remains_valid_until_the_old_programming_limit() {
+        let mut e = Eeprom {
+            pending: Some((3072, 0x130, 0, 0x40)),
+            ..Eeprom::default()
+        };
+        assert!(e.valid_snapshot(SaveKind::Eeprom(128)));
+        e.pending = Some((3073, 0x130, 0, 0x40));
+        assert!(!e.valid_snapshot(SaveKind::Eeprom(128)));
     }
     #[test]
     fn all_documented_sizes_support_read_write_erase_enable_disable_and_all_commands() {
@@ -168,29 +181,28 @@ mod tests {
             e.tick(3072, &mut c);
             assert!(c.save.iter().all(|b| *b == 255)); // write disabled
             command(&mut e, &c, start | (3 << (bits - 2)), 0x40);
-            e.tick(3072, &mut c);
+            finish(&mut e, &mut c, 16); // WEN
+            assert_eq!(read(&mut e, &mut c, start | (2 << bits) | last), 65535);
             data(&mut e, &c, 0x1234);
             command(&mut e, &c, start | (1 << bits) | last, 0x20);
             data(&mut e, &c, 0x9999);
-            e.tick(3071, &mut c);
-            assert_eq!(e.read(0xc8) & 2, 0);
-            e.tick(1, &mut c);
+            finish(&mut e, &mut c, 3072);
             assert_eq!(read(&mut e, &mut c, start | (2 << bits) | last), 0x1234);
             assert_eq!(e.read(0xc6), (start | (2 << bits) | last) as u8);
             // Writes do not affect the separate read buffer.
             command(&mut e, &c, start | (3 << bits) | last, 0x40);
-            e.tick(3072, &mut c);
+            finish(&mut e, &mut c, 3072);
             assert_eq!(e.read(0xc4), 0x34);
             assert_eq!(read(&mut e, &mut c, start | (2 << bits) | last), 65535);
             data(&mut e, &c, 0xabcd);
             command(&mut e, &c, start | (1 << (bits - 2)), 0x20);
-            e.tick(3072, &mut c);
+            finish(&mut e, &mut c, 3072);
             assert!(c.save.chunks_exact(2).all(|w| w == [0xcd, 0xab]));
             command(&mut e, &c, start | (2 << (bits - 2)), 0x40);
-            e.tick(3072, &mut c);
+            finish(&mut e, &mut c, 3072);
             assert!(c.save.iter().all(|b| *b == 255));
             command(&mut e, &c, start, 0x40);
-            e.tick(3072, &mut c);
+            finish(&mut e, &mut c, 16); // WDS
             data(&mut e, &c, 123);
             command(&mut e, &c, start | (1 << bits), 0x20);
             e.tick(3072, &mut c);

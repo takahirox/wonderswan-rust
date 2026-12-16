@@ -38,11 +38,17 @@ source snapshots, rejecting duplicate reads and source writes.
 Successful and fault charge selection are separate. Zero divisors and quotient
 overflow retain **24/32 fault residuals**, plus actual fetch/source/vector/stack
 transfers. Two-byte register faults with aligned internal stack/vector return
-31/39 clocks (24/32 + 2 + 5), preserving the baseline frame, registers, history
-and diagnostics. This is a regression policy, **not established hardware fault
-accuracy**. Fault classification, exceptional FLAGS/results, restart semantics
-and exact fault timing remain unresolved. No successful charge is applied to
-faults. AAM-zero behavior is also unchanged.
+31/39 clocks (24/32 + 2 + 5). Fault classification, register values, FLAGS,
+multiplication history and diagnostics retain their existing behavior. Exact
+fault timing and exceptional arithmetic results still need hardware verification.
+
+DIV and IDIV faults save the IP after the complete instruction, including any
+prefixes and displacement. Zero-base AAM also uses this return point for vector
+0, as does BOUND for vector 5. A plain IRET therefore resumes at the next
+instruction. The [WSCPUTest division loop](https://github.com/FluBBaOfWard/WSCPUTest/blob/245b12c06dede4a2bb9c04c942ebca2044ba4930/WSCpuTest.asm#L5119)
+starts with a zero divisor. Its [division handler](https://github.com/FluBBaOfWard/WSCPUTest/blob/245b12c06dede4a2bb9c04c942ebca2044ba4930/WSCpuTest.asm#L9461)
+and [BOUND handler](https://github.com/FluBBaOfWard/WSCPUTest/blob/245b12c06dede4a2bb9c04c942ebca2044ba4930/WSCpuTest.asm#L9503)
+return without editing the saved IP.
 
 The arithmetic/full-FLAGS acceptance from Issues [#47](word-division-flags.md),
 [#49](byte-idiv-flags.md) and [#65](byte-div-flags.md) remains applicable.

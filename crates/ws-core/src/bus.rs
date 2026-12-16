@@ -339,17 +339,17 @@ impl Bus {
 
     /// Eligibility is determined before either lane can change device state.
     /// This list describes documented word registers, not arbitrary adjacent I/O.
-    fn word_port(&self, port: u16, output: bool) -> bool {
+    fn word_port(&self, port: u16) -> bool {
         match port {
             0x20..=0x3e if port & 1 == 0 => true,
             0x80 | 0x82 | 0x84 | 0x86 | 0xa4 | 0xa6 | 0xba | 0xbc => true,
-            0x92 | 0x96 | 0x98 | 0x9a | 0xa8 | 0xaa => !output,
+            0x92 | 0x96 | 0x98 | 0x9a | 0xa8 | 0xaa => true,
             0x40 | 0x44 | 0x46 | 0x4a | 0x4e | 0x64 | 0x66 | 0x6a => self.model != Model::Mono,
             _ => false,
         }
     }
     pub fn input_word(&mut self, port: u16) -> Result<u16, Error> {
-        let consolidate = self.word_port(port, false);
+        let consolidate = self.word_port(port);
         let lo = self.input(port)?;
         let hi = self.input(port.wrapping_add(1))?;
         if consolidate {
@@ -358,7 +358,7 @@ impl Bus {
         Ok(u16::from_le_bytes([lo, hi]))
     }
     pub fn output_word(&mut self, port: u16, value: u16) -> Result<(), Error> {
-        let consolidate = self.word_port(port, true);
+        let consolidate = self.word_port(port);
         let [lo, hi] = value.to_le_bytes();
         self.output(port, lo)?;
         if port == 0x48 && self.model != Model::Mono {
@@ -819,6 +819,7 @@ impl Bus {
                 let transmit_ready = if control & 0x80 != 0 { 4 } else { 0 };
                 Ok(control | transmit_ready)
             }
+            0xb6 => Ok(0), // Write-only acknowledgement register, zero by policy.
             0xb5 => {
                 let select = self.ports[0xb5] & 0x70;
                 let mut rows = 0;
@@ -842,7 +843,17 @@ impl Bus {
                 Ok((self.timer[i / 2] >> ((i & 1) * 8)) as u8)
             }
             0xba..=0xbf => Ok(self.internal_eeprom.read(port)),
-            0xc4..=0xc9 => Ok(self.eeprom.read(port)),
+            0xc4..=0xc9 => {
+                if self
+                    .cartridge
+                    .as_ref()
+                    .is_some_and(|c| matches!(c.header.save, SaveKind::Eeprom(_)))
+                {
+                    Ok(self.eeprom.read(port))
+                } else {
+                    Ok(0xff) // Absent EEPROM readback policy.
+                }
+            }
             0xca..=0xd5 if self.extended() => match port {
                 0xca => Ok((if self.rtc_ready { 128 } else { 0 })
                     | (if self.rtc_remaining > 0 || self.rtc_wait > 0 {
@@ -969,6 +980,15 @@ impl Bus {
                     return Err(Error::new("Packed mode requires 4bpp."));
                 }
             }
+            // Read-only status and counters ignore writes, including IRQ status at B4.
+            0x02 | 0x92..=0x93 | 0x96..=0x9b | 0xa8..=0xab | 0xb4 => return Ok(()),
+            0x62 if self.model != Model::Mono => {
+                if value & 1 != 0 {
+                    return Err(Error::new("Power off via port 0x62 is unsupported."));
+                }
+                return Ok(());
+            }
+            0x68 if self.model != Model::Mono => return Ok(()),
             0x16 => {}
             0x17 if self.model == Model::Crystal => return Ok(()),
             0x17 => {}
@@ -977,6 +997,7 @@ impl Bus {
                 self.ports[0xb0] = value & 0xf8;
                 return Ok(());
             }
+            0xb1 => return Ok(()), // Discard transmitted data without a link partner.
             0xb3 => {
                 // Overrun clear is write-only. An idle UART never receives data.
                 self.ports[0xb3] = value & 0xc0;
@@ -1133,6 +1154,69 @@ mod tests {
     }
     fn out(b: &mut Bus, p: u16, v: u8) {
         b.output(p, v).unwrap();
+    }
+    #[test]
+    fn absent_cartridge_eeprom_ignores_commands_and_reads_all_ones() {
+        for save in [0, 2] {
+            let mut b = bus(save, 0);
+            let c = b.cartridge.as_mut().unwrap();
+            c.save.fill(0x5a);
+            let before = c.save.clone();
+            for (port, value) in (0xc4..=0xc9).zip([0x34, 0x12, 0x30, 1, 0x40, 0xff]) {
+                out(&mut b, port, value);
+                assert_eq!(b.input(port).unwrap(), 0xff);
+            }
+            let c = b.cartridge.as_ref().unwrap();
+            assert!(b.eeprom.valid_snapshot(c.header.save));
+            assert_eq!(c.save, before);
+        }
+    }
+    #[test]
+    fn ignored_status_and_transmit_writes_leave_live_registers_unchanged() {
+        for model in [Model::Mono, Model::Color, Model::Crystal] {
+            let mut b = Bus::for_test(model);
+            b.raster_line = 12;
+            b.timer = [0x1234, 0x5678];
+            b.audio.lfsr = 0x4321;
+            b.audio.mix = [0x123, 0x234];
+            let ports = b.ports;
+            for port in [0x02, 0x92, 0x93]
+                .into_iter()
+                .chain(0x96..=0x9b)
+                .chain(0xa8..=0xab)
+            {
+                let before = b.input(port).unwrap();
+                out(&mut b, port, !before);
+                assert_eq!(b.input(port).unwrap(), before, "{model:?} port {port:x}");
+            }
+            assert_eq!(b.ports, ports);
+            out(&mut b, 0xb2, 0x80);
+            b.request(7);
+            out(&mut b, 0xb4, 0xff);
+            assert_eq!(b.input(0xb6).unwrap(), 0);
+            assert_eq!(b.input(0xb4).unwrap(), 0x80);
+            out(&mut b, 0xb6, 0x80);
+            assert_eq!(b.input(0xb4).unwrap(), 0);
+
+            for (control, status) in [(0, 0), (0xc0, 0xc4)] {
+                out(&mut b, 0xb3, control);
+                out(&mut b, 0xb1, 0x55);
+                assert_eq!(b.input(0xb3).unwrap(), status);
+            }
+            assert!(b.input(0xb1).is_err());
+            if model == Model::Mono {
+                assert!(b.output(0x62, 0).is_err());
+            } else {
+                let before = b.input(0x62).unwrap();
+                out(&mut b, 0x62, 0xfe);
+                assert_eq!(b.input(0x62).unwrap(), before);
+                assert!(b
+                    .output(0x62, 1)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Power off"));
+            }
+        }
     }
     #[test]
     fn rom_prefetch_stops_at_the_sixteen_byte_queue_capacity() {
