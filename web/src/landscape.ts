@@ -117,13 +117,14 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const portraitActions = portrait && vertical && w >= minimum + alongsideWidth;
     // Use the full gutter before wrapping tools or putting START below A/B.
     const combinedWidth = 4 * 44 + 3 * 2;
-    const buttonGap = horizontalLandscape ? 2 : 4;
+    const buttonGap = portrait ? 4 : 2;
     const speedWidth = 76 + 2 * (44 + buttonGap);
     const muteWidth = 44 + 2 * (44 + buttonGap);
-    const minSide = horizontalLandscape ? [combinedWidth, speedWidth, muteWidth].find(size => size <= gutter) ?? 0
-      : gutter >= combinedWidth ? combinedWidth
+    const minSide = gutter >= combinedWidth ? combinedWidth
+      : !portrait && gutter >= speedWidth ? speedWidth
       : portraitActions ? Math.min(gutter, alongsideWidth)
-      : vertical && gutter >= alongsideWidth ? alongsideWidth : 0;
+      : vertical && gutter >= alongsideWidth ? alongsideWidth
+      : !portrait && gutter >= muteWidth ? muteWidth : 0;
     const side = Math.max(minSide, Math.min(gutter - 4, 204));
     // Reclaim landscape margins and column gaps before using a taller pad.
     const narrow = !below && (portrait ? side < 136 : gutter < 3 * 44);
@@ -172,11 +173,10 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       pad = below ? 92 : narrow ? Math.min(compactPad, height - 97)
         : Math.min(height - 98, height < 272 ? compactPad : 108);
     } else {
-      // Fit whole save rows above the two pads. In landscape, try 2px
-      // gaps and the shortest safe pads before sending a row to More.
-      const shortest = portrait ? compactPad : minPad;
-      const saveRows = Math.min(2, Math.floor((height - 2 * shortest - buttonGap) / (44 + buttonGap)));
-      if (height < 2 * shortest + 4 + saveRows * 48) leftGap = buttonGap;
+      // Count save rows with the shortest safe pads and 2px gaps, then
+      // restore the usual spacing wherever the same rows still fit.
+      const saveRows = Math.min(2, Math.floor((height - 2 * minPad - 2) / compactRow));
+      if (height < 2 * minPad + 4 + saveRows * 48) leftGap = 2;
       const pairHeight = height - leftGap - saveRows * (44 + leftGap);
       pad = Math.min(narrow ? compactPad : 108, Math.floor(pairHeight / 2));
     }
