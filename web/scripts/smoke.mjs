@@ -1317,7 +1317,7 @@ try {
   ]) {
     await checkPortraitFit('vertical',width,height,minWidth,minHeight,options);
   }
-  async function checkPortraitFit(orientation,width,height,minWidth,minHeight,{visible,insets,minStartGap} = {}) {
+  async function checkPortraitFit(orientation,width,height,minWidth,minHeight,{visible,insets,minStartGap,saveRows} = {}) {
     await page.setViewportSize({width,height});
     if (insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
     for (const fullscreen of [false,true]) {
@@ -1335,6 +1335,7 @@ try {
       const toggle = await page.locator(fullscreen ? '#exit-fullscreen' : '#fullscreen').boundingBox();
       assert.ok(toggle && toggle.x >= left + safeWidth / 2, `fullscreen stays on the right at safe width ${safeWidth}`);
       if (visible) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), visible);
+      if (saveRows !== undefined) await checkHorizontalTools(saveRows);
       if (fullscreen) {
         await page.locator('#exit-fullscreen').tap();
         await waitForFullscreenExit();
@@ -1547,6 +1548,16 @@ try {
     await page.locator('#exit-fullscreen').tap();
     await waitForFullscreenExit();
   }
+  async function checkVerticalAudio(width) {
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height],[198,308]);
+    assert.ok(await page.locator('.right-side #sound').isVisible());
+    if (width === 540) {
+      for (const id of ['volume','speed-multiplier']) {
+        assert.ok(await page.locator(`.right-side #${id}`).isVisible(), id);
+      }
+    }
+  }
   for (const width of [480, 540]) {
     await page.setViewportSize({ width,height:320 });
     for (const [orientation, file] of [['horizontal', rom], ['vertical', verticalRom]]) {
@@ -1554,11 +1565,10 @@ try {
       await checkGameplayInViewport();
       await screenshot(`mobile-${width}x320-${orientation}`, false);
     }
+    await checkLayout({orientation:'vertical',kind:'landscape'});
+    await checkVerticalAudio(width);
     if (width === 480) {
       // The vertical cartridge stays loaded as browser chrome disappears.
-      await checkLayout({orientation:'vertical',kind:'landscape'});
-      const image = await page.locator('#screen').boundingBox();
-      assert.deepEqual([image.width,image.height],[198,308]);
       await page.setViewportSize({width,height:280});
       await checkLayout({orientation:'vertical',kind:'landscape',minStartGap:12});
       const short = await page.locator('#screen').boundingBox();
@@ -1567,9 +1577,13 @@ try {
         await page.locator('#fullscreen').tap();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
         // Check each picture-width step as the side gutters narrow.
-        for (const [height,minStartGap] of [[294,12],[308,18],[320,20],[322,20],[336,20],[350,18],[360,20]]) {
+        for (const [width,height,minStartGap] of [
+          [540,320,20], [480,294,12], [480,308,18], [480,320,20],
+          [480,322,20], [480,336,20], [480,350,18], [480,360,20],
+        ]) {
           await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1});
           await checkLayout({orientation:'vertical',kind:'landscape',fullscreen:true,minStartGap});
+          if (height === 320) await checkVerticalAudio(width);
         }
         const full = await page.locator('#screen').boundingBox();
         assert.deepEqual([full.width,full.height],[225,350]);
@@ -1649,10 +1663,12 @@ try {
   }
   console.log('1024×768 landscape touch picture size and controller layout passed in both orientations');
 
-  // Move the picker into More before reducing the width-limited picture.
-  await checkPortraitFit('horizontal',390,580,378,243,{
-    insets:{top:47,bottom:34,left:0,right:0}, minStartGap:20, visible:20,
-  });
+  // Compact the pads and gaps before moving save controls into More.
+  for (const [height,saveRows] of [[560,1],[580,1],[600,2]]) {
+    await checkPortraitFit('horizontal',390,height,378,243,{
+      insets:{top:47,bottom:34,left:0,right:0}, minStartGap:20, saveRows,
+    });
+  }
   await page.setViewportSize({ width:320,height:568 });
   const windowedInsets = {top:8,right:48,bottom:21,left:48};
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:windowedInsets});
