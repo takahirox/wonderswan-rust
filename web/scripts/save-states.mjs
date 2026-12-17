@@ -686,7 +686,9 @@ async function fullscreenTouchChecks(page, rom) {
   // A failed write remains actionable after rotation and after the toast fades.
   const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setDeviceMetricsOverride', {width:844,height:390,mobile:true,deviceScaleFactor:1});
-  await page.locator('#more').waitFor();
+  // More is available in both orientations. Wait for the resized image.
+  await page.waitForFunction(() => document.querySelector('#screen').getBoundingClientRect().width === 602,
+    undefined, { polling: 30 });
   const landscape = await geometry();
   await page.locator('#more').tap();
   await status(page, '#play-menu #state-status', 'Could not save state.');

@@ -3,7 +3,7 @@ import {
   commitRewind, readSession, readCheckpoint, ResumeWriter,
 } from "./saves";
 import { RewindHistory } from "./rewind";
-import { landscapeControls } from "./landscape";
+import { touchControls } from "./landscape";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -437,6 +437,10 @@ async function main() {
   }
   function focusGame() {
     canvas.focus({ preventScroll: true });
+    if (game.hasAttribute("data-touch")) {
+      game.scrollIntoView({ block: "start", inline: "nearest" });
+      return;
+    }
     const bounds = game.getBoundingClientRect();
     const toolbarTop = toolbar.getBoundingClientRect().top;
     const scrollMargins = getComputedStyle(game);
@@ -683,7 +687,7 @@ async function main() {
     });
   });
 
-  const sides = landscapeControls(game, clearKeys);
+  const sides = touchControls(game, clearKeys);
   function canFocusGame() {
     return !pageAway && !document.hidden && !help.open && !picker.open && !states.open && !sides.menu.open;
   }
@@ -717,16 +721,24 @@ async function main() {
   function restoreWindowedView() {
     if (!fullscreenExitPending || pageAway || document.hidden) return;
     fullscreenExitPending = false;
-    if (canFocusGame()) fullscreenButton.focus({ preventScroll: true });
+    if (canFocusGame()) {
+      const trigger = fullscreenButton.closest("dialog:not([open])") ? element("more") : fullscreenButton;
+      trigger.focus({ preventScroll: true });
+    }
     if (windowedScroll) window.scrollTo(windowedScroll);
     windowedScroll = undefined;
   }
   fullscreenButton.addEventListener("click", async () => {
     clearKeys();
     const notice = element("fullscreen-status");
+    function showFailure(message: string) {
+      notice.textContent = message;
+      // A repeated failure can reuse the previous, already faded animation.
+      for (const animation of notice.getAnimations()) animation.currentTime = 0;
+    }
     notice.textContent = "";
     if (!document.fullscreenEnabled || !game.requestFullscreen) {
-      notice.textContent = "Fullscreen is unavailable.";
+      showFailure("Fullscreen is unavailable.");
       return;
     }
     windowedScroll = { left: window.scrollX, top: window.scrollY };
@@ -734,7 +746,7 @@ async function main() {
       await game.requestFullscreen();
     } catch {
       windowedScroll = undefined;
-      notice.textContent = "Could not enter fullscreen.";
+      showFailure("Could not enter fullscreen.");
     }
   });
   function exitFullscreen() {
@@ -743,10 +755,6 @@ async function main() {
     }
   }
   exitFullscreenButton.addEventListener("click", exitFullscreen);
-  const brand = player.querySelector(".brand")!;
-  const stateControls = brand.querySelector(".state-controls")!;
-  const stateStatus = element("state-status");
-  const fullscreenManagement = exitFullscreenButton.parentElement!;
   const fullscreenViewport = game.querySelector(".fullscreen-viewport")!;
   const playerChrome = [...player.querySelectorAll<HTMLElement>(":scope > :not(#game)"), debugPanel];
   let gameplayFullscreen = false;
@@ -754,17 +762,7 @@ async function main() {
     const active = document.fullscreenElement === game;
     if (active === gameplayFullscreen) return;
     gameplayFullscreen = active;
-    if (active) {
-      exitFullscreenButton.before(stateControls);
-      exitFullscreenButton.before(speedControls);
-      fullscreenManagement.append(stateStatus);
-      fullscreenViewport.scrollTo(0, 0);
-    } else {
-      sides.reset();
-      brand.append(stateControls);
-      toolbar.querySelector(".display-control")!.before(speedControls);
-      toolbar.append(stateStatus);
-    }
+    if (active) fullscreenViewport.scrollTo(0, 0);
     // A dialog outside the fullscreen target may have opened during the request.
     const outsideDialogOpen = help.open || picker.open;
     if (active && outsideDialogOpen) exitFullscreen();
@@ -779,7 +777,7 @@ async function main() {
       restoreWindowedView();
     }
   });
-  // Landscape touch play always uses the largest whole-edge fit. Elsewhere
+  // Touch play always uses the largest whole-edge fit. Elsewhere
   // retain the integer preference and the existing 4× limit.
   function sizeScreen() {
     const vertical = orientation === "vertical";
@@ -805,9 +803,9 @@ async function main() {
   const resize = new ResizeObserver(sizeScreen);
   resize.observe(screenFrame);
   resize.observe(game);
-  sides.landscape.addEventListener("change", sizeScreen);
+  sides.touch.addEventListener("change", sizeScreen);
   window.addEventListener("resize", () => {
-    if (gameplayFullscreen && game.hasAttribute("data-landscape")) clearKeys();
+    if (sides.touch.matches) clearKeys();
     else clearGameInput();
   });
 
