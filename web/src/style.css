@@ -827,6 +827,8 @@ main:has(#game[data-touch]) {
 #game[data-touch][data-orientation="vertical"] :is(.left-side, .right-side) {
   justify-content: start;
 }
+/* A wrapped multiplier uses the same spacing as the other tool rows. */
+#game[data-touch][data-orientation="vertical"] .right-side > #speed-controls { row-gap: inherit; }
 #game[data-touch][data-orientation="vertical"] .right-side > #speed-controls,
 #game[data-touch][data-orientation="vertical"] .side-tools:has(#speed-controls) { margin-top: auto; }
 #play-menu {

@@ -111,10 +111,11 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     // Let the action row borrow space from the left while keeping
     // both pads and the right-hand tools in their own halves.
     const portraitActions = portrait && vertical && w >= minimum + alongsideWidth;
-    // Give up the side margins when the full half can fit a compact tool row.
+    // Use the full gutter before wrapping tools or putting START below A/B.
     const combinedWidth = 4 * 44 + 3 * 2;
-    const minSide = portrait && gutter >= combinedWidth ? combinedWidth
-      : portraitActions ? Math.min(gutter, alongsideWidth) : 0;
+    const minSide = (portrait || vertical) && gutter >= combinedWidth ? combinedWidth
+      : portraitActions ? Math.min(gutter, alongsideWidth)
+      : vertical && gutter >= alongsideWidth ? alongsideWidth : 0;
     const side = Math.max(minSide, Math.min(gutter - 4, 204));
     // In vertical landscape play, reclaim side margins and column gaps
     // before switching to a taller pad as the picture grows.
@@ -124,8 +125,9 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     // More and fullscreen can share a row with both holds or mute and volume.
     const fitsCombined = width >= combinedWidth;
     // Overlapping pad columns need three full rows. Otherwise the
-    // middle buttons can sit between the top and bottom targets.
-    const minPad = narrow ? 3 * 44 : 2 * 44 + 2;
+    // middle buttons sit in separate columns, so even a 1px middle
+    // row keeps the top and bottom targets apart in short landscapes.
+    const minPad = narrow ? 3 * 44 : 2 * 44 + (portrait ? 2 : 1);
     const compactRow = 44 + 2;
     let height = Math.min(h, 480);
     let compactPad = narrow ? 134 : 96;
@@ -165,17 +167,22 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       : Math.min(108, pairHeight - saveRows * 24);
     // Prefer the lower START row in horizontal games when it fits.
     const alongside = stacked || ((vertical || height < 205) && actionWidth >= alongsideWidth);
-    if (vertical && !portrait && !fitsCombined) {
-      // Try compact pad and tool spacing before moving More and fullscreen
-      // left. A separate START row needs clearance above and below.
+    const inlineMultiplier = width >= 172;
+    const maxToolRows = inlineMultiplier ? 3 : 4;
+    if (vertical && !portrait) {
+      // Only reduce START clearance to keep More and fullscreen on the
+      // right when they cannot share a row with the holds.
       const gaps = alongside ? 1 : 2;
       const remaining = height - 45 - (alongside ? 0 : 44);
       const maxGap = Math.floor((remaining - minPad - 2 * compactRow) / gaps);
-      if (maxGap >= 16) {
+      if (maxGap >= (fitsCombined ? clearance : 12)) {
         clearance = Math.min(clearance, maxGap);
         const room = remaining - gaps * clearance;
-        if (room < minPad + 2 * toolRow) toolRow = compactRow;
-        pad = Math.min(pad, room - 2 * toolRow);
+        // Compact before hiding audio or speed. Two rows suffice when
+        // audio fits beside More and the multiplier fits beside the holds.
+        const rows = Math.min(fitsCombined ? 2 : maxToolRows, Math.floor((room - minPad) / compactRow));
+        if (room < minPad + rows * toolRow) toolRow = compactRow;
+        pad = Math.min(pad, room - rows * toolRow);
       }
     }
     layout.classList.toggle("portrait", portrait);
@@ -211,8 +218,7 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const room = available - startRow - padGap - 44;
     // More/fullscreen, audio, holds and (only on narrow sides) multiplier.
     // Leave any unused rows to the diagonal A/B arrangement.
-    const inlineMultiplier = width >= 172;
-    const toolRows = Math.min(inlineMultiplier ? 3 : 4, Math.floor((room - 1) / toolRow));
+    const toolRows = Math.min(maxToolRows, Math.floor((room - 1) / toolRow));
     const offset = Math.min(24, room - toolRows * toolRow);
     let extra = toolRows - 1; // always reserve both hold buttons
     const offsetStart = portraitActions && fitsCombined && clearance < 20;
