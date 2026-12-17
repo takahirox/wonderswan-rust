@@ -304,6 +304,15 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
   }
   return frame;
 }
+async function checkHorizontalTools(saveRows) {
+  for (const id of ['sound','volume','speed-multiplier']) {
+    assert.ok(await page.locator(`.right-side #${id}`).isVisible(), id);
+  }
+  for (const id of ['save-state','load-state']) {
+    assert.equal(await page.locator(`.left-side #${id}`).isVisible(),saveRows >= 1,id);
+  }
+  assert.equal(await page.locator('.left-side #select-state').isVisible(),saveRows === 2);
+}
 async function checkLandscapePlay(session, point, dispatch) {
   const picture = () => page.locator('#screen').boundingBox();
   const speed = page.locator('#hold-speed');
@@ -386,14 +395,18 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(834,390,[602,387]);
   assert.equal(await targetCode('#select-state'),second);
 
-  const compact = await resize(532,226,[252,162]);
+  // The wide pads leave exactly one quick row at 226px.
+  await resize(532,226,[252,162]);
+  assert.ok(await page.locator('.left-side #save-state').isVisible());
+  const compact = await resize(532,225,[252,162]);
   assert.equal(await page.locator('#save-state').isVisible(),false);
+  assert.ok(await page.locator('.right-side #sound').isVisible());
+  await tap('sound');
+  await tap('sound');
   await tap('more');
   assert.equal(await focus(),'menu-close');
   assert.equal(await volume.inputValue(),level);
   await volume.tap();
-  await tap('sound');
-  await tap('sound');
   await page.locator('#speed-multiplier').selectOption('2');
   assert.equal(await targetCode('#select-state'),second);
   await chooseTarget(first);
@@ -408,15 +421,21 @@ async function checkLandscapePlay(session, point, dispatch) {
   assert.equal(await focus(),'more');
   assert.deepEqual(await picture(),compact);
 
-  const normal = await resize(640,360,[448,288]);
-  assert.ok(await page.locator('#save-state').isVisible());
-  assert.equal(await page.locator('#select-state').isVisible(),false);
+  await resize(732,240,[364,234]);
+  await checkHorizontalTools(1);
+  await resize(640,300,[448,288]);
+  await checkHorizontalTools(0);
+  const quick = await resize(640,315,[448,288]);
+  await checkHorizontalTools(1);
   assert.equal(await targetCode('#save-state'),first);
   await tap('more');
   await chooseTarget(second);
   await tap('menu-close');
   assert.equal(await targetCode('#save-state'),second);
-  assert.deepEqual(await picture(),normal);
+  assert.deepEqual(await picture(),quick);
+  const normal = await resize(640,360,[448,288]);
+  await checkHorizontalTools(2);
+  assert.equal(await targetCode('#select-state'),second);
   assert.equal(await page.locator('#speed-multiplier').inputValue(),'2');
   await page.locator('#speed-multiplier').selectOption('3');
   const direction = await point('[data-button="16"]',1);
@@ -1497,15 +1516,19 @@ try {
   await dispatch('touchStart',await contact('[data-button="64"]',1,true),await contact('#hold-speed',2));
   await expectInput(0,4);
   assert.equal(await speed.getAttribute('aria-pressed'),'true');
-  for (const [width,height,w,h,volume] of [
-    [844,302,462,297,true], [568,240,280,180,false], [640,360,448,288,true],
+  for (const [width,height,w,h,volume,saveRows] of [
+    [844,302,462,297,true], [568,240,280,180,false],
+    // Share the audio row, compact the speed row, then wrap both groups.
+    [732,240,364,234,true,1], [756,270,420,270,true,1],
+    [640,300,448,288,true,0], [640,315,448,288,true,1], [640,360,448,288,true,2],
     [360,640,350,225,true], [390,844,378,243,true], [844,390,602,387,true], [812,375,574,369,true],
   ]) {
     await page.setViewportSize({width,height});
     await checkLayout({kind:width > height ? 'landscape' : 'portrait'});
     const image = await page.locator('#screen').boundingBox();
     assert.deepEqual([image.width,image.height],[w,h],`windowed ${width}×${height}`);
-    assert.equal(await page.locator('.right-side #volume').isVisible(),volume);
+    if (saveRows !== undefined) await checkHorizontalTools(saveRows);
+    else assert.equal(await page.locator('.right-side #volume').isVisible(),volume);
     assert.equal(await speed.getAttribute('aria-pressed'),'false');
     await expectInput();
   }

@@ -96,10 +96,21 @@ Vertical cartridges keep Y on the left and X on the right in
   right at every integer height in a separate windowed sweep. START
   clearance was 20px at both endpoints and dipped to 18px at 350px high
   when the narrower gutters required three full pad rows.
-- At 640×360 with a horizontal game, Save shows the destination code and
-  More opens the picker. The volume slider remains on the right.
+- At 640×360 with a horizontal game, two 133px pads and 2px gaps leave
+  room for Save, Load and the state picker on the left. At 640×315, Save
+  and Load remain visible. Save shows the destination code and More opens
+  the picker. At 640×300, all three move to More. Mute and volume stay on
+  the right at all three heights, using 2px row gaps at 300px. The picture
+  stays at 448×288 in the browser and fullscreen.
+- At 732×240, a horizontal game keeps its 364×234 picture. The 184px
+  gutter fits mute, volume, More and fullscreen in one 182px row. At
+  756×270, the 168px gutter fits the multiplier beside both speed buttons,
+  leaving a separate row for audio. Both layouts keep Save and Load on
+  the left. These and the three 640px layouts kept at least 44×44 targets
+  and 20px of START clearance in both modes in emulated Chromium.
 - At 568×240, [horizontal games](images/issue-172-after-568-h-normal.png)
-  keep mute beside More and fullscreen. [Vertical games](images/issue-172-after-568-v-normal.png)
+  keep Save and Load above the pads and mute beside More and fullscreen.
+  [Vertical games](images/issue-172-after-568-v-normal.png)
   put both holds beside More and fullscreen. The slider and multiplier
   move to More. Neither case requires scrolling during play.
 - At 400×250 with two 44px side insets and 21px at the bottom, only
