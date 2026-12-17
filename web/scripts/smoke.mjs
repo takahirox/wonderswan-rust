@@ -1284,6 +1284,12 @@ try {
     [360,600,225,350,{visible:20}], [375,600,252,392], [480,600,252,392], [580,700,288,448],
     [390,844,369,574,{visible:21}],
     [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:12}],
+    // Just below two 148px columns, at the reported inset and at the
+    // limit for two 136px pads. Narrower pads need three full rows.
+    [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:13}}],
+    [320,568,180,280,{insets:{top:24,bottom:24,left:16,right:16}}],
+    [320,568,180,280,{insets:{top:24,bottom:24,left:24,right:24}}],
+    [320,568,153,238,{insets:{top:24,bottom:24,left:24,right:25}}],
     [360,640,225,350,{insets:{top:24,bottom:24,left:0,right:0},minStartGap:14}],
   ]) {
     await page.setViewportSize({width,height});
@@ -1296,8 +1302,12 @@ try {
       }
       await checkLayout({orientation:'vertical',kind:'portrait',fullscreen,insets,minStartGap});
       const image = await page.locator('#screen').boundingBox();
+      const left = insets?.left ?? 0;
+      const safeWidth = width - left - (insets?.right ?? 0);
       assert.ok(image.width >= minWidth && image.height >= minHeight,
-        `vertical picture ${image.width}×${image.height} at ${width}×${height}, fullscreen=${fullscreen}`);
+        `vertical picture ${image.width}×${image.height} at ${width}×${height}, safe width=${safeWidth}, fullscreen=${fullscreen}`);
+      const toggle = await page.locator(fullscreen ? '#exit-fullscreen' : '#fullscreen').boundingBox();
+      assert.ok(toggle && toggle.x >= left + safeWidth / 2, `fullscreen stays on the right at safe width ${safeWidth}`);
       if (visible) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), visible);
       if (fullscreen) {
         await page.locator('#exit-fullscreen').tap();

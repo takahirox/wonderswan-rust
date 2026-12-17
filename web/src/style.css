@@ -773,6 +773,15 @@ main:has(#game[data-touch]) {
 #game[data-touch] .start.is-pressed { background: var(--accent); border-color: white; }
 #game[data-touch] .alongside .start { align-self: end; }
 [data-touch] .alongside .side-actions { max-width: 100%; flex-direction: row-reverse; }
+/* Reserve the extra width for START beside A/B without shifting either pad. */
+[data-touch] .wide-actions .side-actions {
+  align-self: end;
+  max-width: var(--action-width);
+}
+[data-touch] .wide-actions .left-side > :is(.side-settings, .state-controls) {
+  align-self: start;
+  max-width: calc(100cqw - var(--action-width));
+}
 [data-touch] .stacked .side-actions { flex-direction: row; }
 #game[data-touch][data-orientation] .action-buttons {
   margin: 0;
