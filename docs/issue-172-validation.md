@@ -14,9 +14,9 @@ new modes.
 | Viewport | Cartridge | Previous page | Previous fullscreen | New page and fullscreen | START gap |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 390×844 | Horizontal | 364×234 | 364×234 | 378×243 | 20 |
-| 390×844 | Vertical | 225×350 | 270×420 | 315×490 | 20 |
+| 390×844 | Vertical | 225×350 | 270×420 | 378×588 | 20 |
 | 375×812 | Horizontal | 350×225 | 350×225 | 364×234 | 20 |
-| 375×812 | Vertical | 216×336 | 252×392 | 288×448 | 20 |
+| 375×812 | Vertical | 216×336 | 252×392 | 360×560 | 20 |
 | 360×640 | Horizontal | 336×216 | 336×216 | 350×225 | 20 |
 | 360×640 | Vertical | 171×266 | 243×378 | 243×378 | 20 |
 | 844×390 | Horizontal | 364×234 | 602×387 | 602×387 | 20 |
@@ -42,6 +42,26 @@ START clearance. Reducing the height by 88px to simulate browser chrome
 moved the picture to (191, 2). The 812×375 case used a 44px left inset
 and 21px bottom inset. The horizontal picture starts at (155, 1), or
 (111, 1) when the notch moves to the right.
+
+### Vertical cartridge in portrait
+
+I rechecked the reviewed layout and the revised controller height in
+emulated Chromium. Page and fullscreen measurements matched in each case.
+The revised layout kept 20px of START clearance and every visible target
+measured at least 44×44 CSS pixels.
+
+| Viewport | Reviewed picture | Revised picture | Revised controller height | Visible controls |
+| --- | ---: | ---: | ---: | ---: |
+| 480×600 | 216×336 | 252×392 | 208 | 18 |
+| 580×700 | 243×378 | 288×448 | 252 | 21 |
+| 390×844 | 315×490 | 378×588 | 256 | 21 |
+| 375×812 | 288×448 | 360×560 | 252 | 20 |
+
+At 480×600 the holds share a row with More and fullscreen. Audio and the
+speed multiplier move into More. At 580×700 and 390×844 a second row fits
+and all tools stay visible. At 375×812 the narrower row keeps mute visible
+and puts the slider in More. A separate sweep of 319 portrait sizes found
+no clipping or overlap, with at least 12px of START clearance throughout.
 
 ## Screenshots
 

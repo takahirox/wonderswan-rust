@@ -108,20 +108,32 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       : below ? 96 : Math.floor((w - units * step) / 2);
     const side = Math.min(gutter - 4, 204);
     const narrow = !below && side < 136;
-    // Leave the whole-width horizontal picture above the controls when
-    // possible. With one pad per hand, reserve up to 27 vertical picture
-    // steps (378px) before expanding the controller beyond its compact fit.
     let height = Math.min(h, 480);
-    if (portrait) {
-      const picture = vertical ? 27 * 14 : Math.floor(w / 14) * 9;
-      const compact = vertical && side >= 148 ? 260 : 304;
-      height = Math.max(compact, Math.min(352, h - picture));
+    let compactPad = 96;
+    if (portrait && vertical && side >= 148) {
+      // START fits beside A/B. Keep 20px clear of the pad, with at
+      // least 2px between pad rows and 2px of stagger for A/B.
+      const minPad = 2 * 44 + 2;
+      const gameplay = minPad + 20 + 44 + 2;
+      // At 188px the holds can share a row with More and fullscreen.
+      // Restore the second row once it fits below a 2× native picture.
+      const minimumTools = side >= 188 ? 48 : 96;
+      const reserve = Math.max(gameplay + minimumTools, Math.min(h - 2 * 224, gameplay + 96));
+      const picture = Math.floor(Math.min(w / 9, (h - reserve) / 14)) * 14;
+      height = Math.min(352, h - picture);
+      // Share leftover pixels between pad spacing and the A/B stagger.
+      const toolHeight = height >= gameplay + 96 ? 96 : 48;
+      compactPad = Math.min(96, minPad + Math.floor((height - gameplay - toolHeight) / 2));
+    } else if (portrait) {
+      // Narrow vertical layouts need a separate START row.
+      const picture = vertical ? Math.floor(w / 9) * 14 : Math.floor(w / 14) * 9;
+      height = Math.max(304, Math.min(352, h - picture));
     }
     // Recover up to 12px per wide pad to keep a complete save row.
     const pairHeight = Math.floor((height - 4) / 2);
     const saveRows = height >= 292 ? 2 : height >= 244 ? 1 : 0;
     const pad = below ? 92 : narrow ? Math.min(134, vertical ? height - 97 : pairHeight)
-      : vertical ? Math.min(height - 98, height < 272 ? 96 : 108)
+      : vertical ? Math.min(height - 98, height < 272 ? compactPad : 108)
       : Math.min(108, pairHeight - saveRows * 24);
     layout.classList.toggle("portrait", portrait);
     layout.classList.toggle("below", below);

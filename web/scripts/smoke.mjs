@@ -1251,6 +1251,29 @@ try {
   await page.evaluate(() => window.scrollTo(0,0));
   await checkLayout({ orientation:'vertical', kind:'portrait' });
   await screenshot('mobile-vertical', false);
+  // Keep the previous fullscreen fits on short portraits and retain all
+  // ten direct tools above the keypads on a tall phone.
+  for (const [width,height,minWidth,minHeight] of [
+    [480,600,252,392], [580,700,288,448], [390,844,369,574],
+  ]) {
+    await page.setViewportSize({width,height});
+    for (const fullscreen of [false,true]) {
+      if (fullscreen) {
+        if (!await page.evaluate(() => document.fullscreenEnabled)) break;
+        await page.locator('#fullscreen').tap();
+        await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
+      }
+      await checkLayout({orientation:'vertical',kind:'portrait',fullscreen});
+      const image = await page.locator('#screen').boundingBox();
+      assert.ok(image.width >= minWidth && image.height >= minHeight,
+        `vertical picture ${image.width}×${image.height} at ${width}×${height}, fullscreen=${fullscreen}`);
+      if (width === 390) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), 21);
+      if (fullscreen) {
+        await page.locator('#exit-fullscreen').tap();
+        await waitForFullscreenExit();
+      }
+    }
+  }
   await page.setViewportSize({ width:375,height:736 });
   await page.evaluate(() => window.scrollTo(0,0));
   await checkLayout({ orientation:'vertical', kind:'portrait' });
