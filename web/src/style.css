@@ -201,6 +201,7 @@ canvas {
   white-space: nowrap;
 }
 #state-selection { overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.state-code { display: none; }
 #state-status { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 #state-status:empty, #state-picker-status:empty { display: none; }
 @media (max-width: 640px) {
@@ -794,26 +795,23 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 [data-landscape] .side-settings #select-state {
   width: 100%;
   height: 44px;
-  padding-inline: 4px;
+  padding: 0 2px;
+  gap: 2px;
   font-size: 12px;
   justify-content: center;
 }
-[data-landscape] .side-settings .state-label,
-.compact-target #state-selection {
-  position: absolute;
-  clip-path: inset(50%);
-  width: 1px;
-  overflow: hidden;
-}
-[data-landscape] .compact-target #select-state { flex: 1; gap: 1px; font-size: 11px; }
-.compact-target #select-state::before { content: attr(data-short); }
-.side-settings #select-state:has(#state-selection:not(:empty)) { font-variant-numeric: tabular-nums; }
-.compact-target:not(:has(#select-state)) #save-state::after {
-  content: attr(data-target);
+[data-landscape] .side-settings #select-state:has(+ #sound:last-child) { flex: 1; }
+[data-landscape] #state-selection { white-space: normal; overflow-wrap: anywhere; }
+[data-landscape] .state-label,
+[data-landscape] .side-settings .state-code:not(:empty) + #state-selection { display: none; }
+[data-landscape] #select-state .state-code:not(:empty),
+[data-landscape] .state-choice .state-code,
+[data-landscape] .left-side:not(:has(#select-state)) #save-state .state-code {
   display: block;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  font: 600 13px/1.2 ui-monospace, monospace;
+}
+[data-landscape] .left-side:not(:has(#select-state)) #save-state .state-code {
+  font-size: 11px;
 }
 [data-landscape] #speed-controls {
   display: grid;
@@ -843,10 +841,11 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 #game[data-landscape] .below .dpad { align-self: start; }
 #game[data-landscape] .below .x-pad { align-self: end; }
 #game[data-landscape] .stacked.fullscreen-layout {
-  grid-template: "left screen" minmax(0, 1fr) "left right" 100px / 140px minmax(0, 1fr);
+  grid-template: "left screen" minmax(0, 1fr) "left right" 100px / var(--gutter) minmax(0, 1fr);
 }
 [data-landscape] .stacked .right-side {
-  width: 100%;
+  width: min(100%, 204px);
+  justify-self: end;
   display: grid;
   grid-template: auto auto / auto auto;
   gap: 4px;
