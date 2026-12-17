@@ -111,13 +111,16 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     // Let the action row borrow space from the left while keeping
     // both pads and the right-hand tools in their own halves.
     const portraitActions = portrait && vertical && w >= minimum + alongsideWidth;
-    const minSide = portraitActions ? Math.min(gutter, alongsideWidth) : 0;
+    // Give up the side margins when the full half can fit a compact tool row.
+    const combinedWidth = 4 * 44 + 3 * 2;
+    const minSide = portrait && gutter >= combinedWidth ? combinedWidth
+      : portraitActions ? Math.min(gutter, alongsideWidth) : 0;
     const side = Math.max(minSide, Math.min(gutter - 4, 204));
     const narrow = !below && side < 136;
     const width = stacked ? Math.min(204, w - gutter) : side;
     const actionWidth = portraitActions ? Math.max(width, alongsideWidth) : width;
     // More and fullscreen can share a row with both holds or mute and volume.
-    const fitsCombined = width >= 4 * 44 + 3 * 2;
+    const fitsCombined = width >= combinedWidth;
     let height = Math.min(h, 480);
     let compactPad = narrow ? 134 : 96;
     let toolRow = 48;
@@ -143,10 +146,16 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       const room = height - gameplay - clearance;
       if (room < rows * toolRow) toolRow = compactRow;
       compactPad = Math.min(compactPad, minPad + Math.floor((room - rows * toolRow) / 2));
-    } else if (portrait) {
+    } else if (portrait && vertical) {
       // Narrow vertical layouts need a separate START row.
-      const picture = vertical ? Math.floor(w / 9) * 14 : Math.floor(w / 14) * 9;
-      height = Math.max(304, Math.min(352, h - picture));
+      height = Math.max(304, Math.min(352, h - Math.floor(w / 9) * 14));
+    } else if (portrait) {
+      // Fit both pads on the left and two tool rows, A/B and START on
+      // the right. Only use space left by the picture for save rows.
+      const pads = 2 * compactPad + 4;
+      const actionsHeight = 2 * toolRow + 45 + clearance + 44;
+      const picture = Math.floor(w / 14) * 9;
+      height = Math.max(pads, actionsHeight, Math.min(352, h - picture));
     }
     // Recover up to 12px per wide pad to keep a complete save row.
     const pairHeight = Math.floor((height - 4) / 2);

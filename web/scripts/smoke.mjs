@@ -1280,9 +1280,11 @@ try {
   // Keep the previous fullscreen fits on short portraits and retain all
   // ten direct tools above the keypads on a tall phone.
   const noInsets = {top:0,right:0,bottom:0,left:0};
-  for (const [width,height,minWidth,minHeight,{visible,insets,minStartGap} = {}] of [
+  for (const [width,height,minWidth,minHeight,options] of [
     [360,600,225,350,{visible:20}], [375,600,252,392], [480,600,252,392], [580,700,288,448],
     [390,844,369,574,{visible:21}],
+    // Each 183px half can fit four compact targets in a single row.
+    [390,660,261,406,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:20}],
     [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:12}],
     // Just below two 148px columns, at the reported inset and at the
     // limit for two 136px pads. Narrower pads need three full rows.
@@ -1292,6 +1294,9 @@ try {
     [320,568,153,238,{insets:{top:24,bottom:24,left:24,right:25}}],
     [360,640,225,350,{insets:{top:24,bottom:24,left:0,right:0},minStartGap:14}],
   ]) {
+    await checkPortraitFit('vertical',width,height,minWidth,minHeight,options);
+  }
+  async function checkPortraitFit(orientation,width,height,minWidth,minHeight,{visible,insets,minStartGap} = {}) {
     await page.setViewportSize({width,height});
     if (insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
     for (const fullscreen of [false,true]) {
@@ -1300,12 +1305,12 @@ try {
         await page.locator('#fullscreen').tap();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
       }
-      await checkLayout({orientation:'vertical',kind:'portrait',fullscreen,insets,minStartGap});
+      await checkLayout({orientation,kind:'portrait',fullscreen,insets,minStartGap});
       const image = await page.locator('#screen').boundingBox();
       const left = insets?.left ?? 0;
       const safeWidth = width - left - (insets?.right ?? 0);
       assert.ok(image.width >= minWidth && image.height >= minHeight,
-        `vertical picture ${image.width}×${image.height} at ${width}×${height}, safe width=${safeWidth}, fullscreen=${fullscreen}`);
+        `${orientation} picture ${image.width}×${image.height} at ${width}×${height}, safe width=${safeWidth}, fullscreen=${fullscreen}`);
       const toggle = await page.locator(fullscreen ? '#exit-fullscreen' : '#fullscreen').boundingBox();
       assert.ok(toggle && toggle.x >= left + safeWidth / 2, `fullscreen stays on the right at safe width ${safeWidth}`);
       if (visible) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), visible);
@@ -1588,6 +1593,10 @@ try {
   }
   console.log('1024×768 landscape touch picture size and controller layout passed in both orientations');
 
+  // Move the picker into More before reducing the width-limited picture.
+  await checkPortraitFit('horizontal',390,580,378,243,{
+    insets:{top:47,bottom:34,left:0,right:0}, minStartGap:20, visible:20,
+  });
   await page.setViewportSize({ width:320,height:568 });
   const windowedInsets = {top:8,right:48,bottom:21,left:48};
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:windowedInsets});
