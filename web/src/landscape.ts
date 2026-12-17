@@ -108,6 +108,9 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       : below ? 96 : Math.floor((w - units * step) / 2);
     const side = Math.min(gutter - 4, 204);
     const narrow = !below && side < 136;
+    const width = stacked ? Math.min(204, w - gutter) : side;
+    // More, fullscreen and both holds can share a row with 2px gaps.
+    const fitsCombined = width >= 4 * 44 + 3 * 2;
     let height = Math.min(h, 480);
     let compactPad = 96;
     if (portrait && vertical && side >= 148) {
@@ -115,9 +118,8 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       // least 2px between pad rows and 2px of stagger for A/B.
       const minPad = 2 * 44 + 2;
       const gameplay = minPad + 20 + 44 + 2;
-      // At 188px the holds can share a row with More and fullscreen.
       // Restore the second row once it fits below a 2× native picture.
-      const minimumTools = side >= 188 ? 48 : 96;
+      const minimumTools = fitsCombined ? 48 : 96;
       const reserve = Math.max(gameplay + minimumTools, Math.min(h - 2 * 224, gameplay + 96));
       const picture = Math.floor(Math.min(w / 9, (h - reserve) / 14)) * 14;
       height = Math.min(352, h - picture);
@@ -150,7 +152,6 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     // Budget the actual hit boxes first. Keep START below A/B, or inside
     // the right column beside A/B and clear of X on wide vertical layouts.
     // Each tool row takes 44px plus a 4px gap.
-    const width = stacked ? Math.min(204, w - gutter) : side;
     const available = stacked ? 100 : height - (vertical ? pad + 4 : 0);
     let spare = height - (vertical ? pad + 4 : 2 * pad + 8);
     // Three targets plus the A/B gap take 136px, leaving at least 12px
@@ -185,12 +186,12 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       move(start, left, settings);
       spare -= 48;
     }
-    // Four 44px buttons plus three gaps fit in 188px. If only one
-    // right-hand row fits, keep the two holds there unconditionally.
-    const combined = stacked || (extra === 0 && width >= 188);
+    // Keep the usual 4px gaps whenever all four buttons fit with them.
+    const combined = stacked || (extra === 0 && fitsCombined);
+    tools.classList.toggle("compact", combined && fitsCombined && width < 188);
     const toolsLeft = !combined && extra === 0;
     move(tools, toolsLeft ? left : right, toolsLeft ? settings : actions);
-    move(active ? exit : find("#fullscreen"), combined && width < 188 ? overflow : tools);
+    move(active ? exit : find("#fullscreen"), combined && !fitsCombined ? overflow : tools);
     if (toolsLeft) spare -= 48;
     else if (!combined) extra--;
     move(speed, combined ? tools : right, combined ? null : actions);

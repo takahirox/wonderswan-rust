@@ -1254,7 +1254,7 @@ try {
   // Keep the previous fullscreen fits on short portraits and retain all
   // ten direct tools above the keypads on a tall phone.
   for (const [width,height,minWidth,minHeight] of [
-    [480,600,252,392], [580,700,288,448], [390,844,369,574],
+    [375,600,252,392], [480,600,252,392], [580,700,288,448], [390,844,369,574],
   ]) {
     await page.setViewportSize({width,height});
     for (const fullscreen of [false,true]) {

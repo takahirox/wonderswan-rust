@@ -756,6 +756,8 @@ main:has(#game[data-touch]) {
   display: grid;
   grid-template-columns: 44px 44px;
 }
+[data-touch] .side-tools.compact,
+[data-touch] .side-tools.compact #speed-controls { column-gap: 2px; }
 [data-touch] #speed-controls #speed-multiplier { grid-area: 1 / 1 / 2 / 3; }
 [data-touch] .inline-speed #speed-controls { grid-template-columns: 76px 44px 44px; }
 [data-touch] .inline-speed #speed-controls #speed-multiplier { grid-column: 1; }
