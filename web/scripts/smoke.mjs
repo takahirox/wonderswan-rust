@@ -1418,6 +1418,14 @@ try {
     await waitForFullscreenExit();
   }
   console.log('640×360 portrait cartridge and all 11 touch buttons fit together during landscape play');
+  // Audio and speed fit in two compact rows, or four when both groups wrap.
+  for (const [width,height,w,h] of [[640,252,162,252],[568,350,225,350]]) {
+    await page.setViewportSize({width,height});
+    await checkLayout({orientation:'vertical',kind:'landscape'});
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height],[w,h]);
+    assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(),21);
+  }
   await page.setViewportSize({ width:812,height:375 });
   await load(rom, 'tap');
   const landscapeInsets = {top:0,right:24,bottom:21,left:24};
@@ -1528,11 +1536,15 @@ try {
       await checkLayout({orientation:'vertical',kind:'landscape'});
       const image = await page.locator('#screen').boundingBox();
       assert.deepEqual([image.width,image.height],[198,308]);
+      await page.setViewportSize({width,height:280});
+      await checkLayout({orientation:'vertical',kind:'landscape',minStartGap:12});
+      const short = await page.locator('#screen').boundingBox();
+      assert.deepEqual([short.width,short.height],[180,280]);
       if (await page.evaluate(() => document.fullscreenEnabled)) {
         await page.locator('#fullscreen').tap();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
         // Check each picture-width step as the side gutters narrow.
-        for (const [height,minStartGap] of [[322,20],[336,20],[350,18],[360,20]]) {
+        for (const [height,minStartGap] of [[294,12],[308,18],[320,20],[322,20],[336,20],[350,18],[360,20]]) {
           await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1});
           await checkLayout({orientation:'vertical',kind:'landscape',fullscreen:true,minStartGap});
         }
