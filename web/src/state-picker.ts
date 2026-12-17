@@ -45,7 +45,14 @@ export function statePicker(controls: StateControls) {
     const selected = scope ? selections.get(scope) : undefined;
     const title = selected ? label(selected) : "New state";
     element("state-selection").textContent = title;
+    // Keep the selected destination visible even when the picker moves to More.
+    const short = selected ? new Date(selected.timestamp).toTimeString().slice(0, 8) : "New";
+    trigger.dataset.short = short;
+    save.dataset.target = short;
+    save.setAttribute("aria-description", title);
+    load.setAttribute("aria-description", title);
     trigger.title = `Save state: ${title}`;
+    trigger.setAttribute("aria-label", `Save state ${title}`);
     trigger.disabled = busy || !scope;
     save.disabled = busy || !scope || !controls.canSave();
     load.disabled = busy || !selected;
@@ -58,6 +65,7 @@ export function statePicker(controls: StateControls) {
 
   function feedback(text: string, temporary = false) {
     window.clearTimeout(clearStatus);
+    status.toggleAttribute("data-error", !!text && !temporary && !dialog.open);
     status.textContent = dialog.open ? "" : text;
     dialogStatus.textContent = dialog.open ? text : "";
     if (temporary) clearStatus = window.setTimeout(() => {
@@ -199,7 +207,11 @@ export function statePicker(controls: StateControls) {
     clearList();
     older.hidden = true;
     newer.hidden = true;
-    if (!busy && !document.hidden) trigger.focus({ preventScroll: true });
+    if (!busy && !document.hidden) {
+      // Rotation can move the trigger into a closed fullscreen menu.
+      const opener = trigger.closest("dialog:not([open])") ? element("more") : trigger;
+      opener.focus({ preventScroll: true });
+    }
   });
   let outside = false;
   function backdrop(event: MouseEvent) {
