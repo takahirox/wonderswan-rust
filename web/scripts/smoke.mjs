@@ -1062,16 +1062,34 @@ try {
   await mobileMute.tap();
   assert.equal(await mobileMute.getAttribute('aria-pressed'),'false');
   await page.locator('#volume').tap();
+  await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { configurable:true, value:false }));
+  for (const [width,height,inMenu] of [[312,229,true],[844,390,false]]) {
+    await page.setViewportSize({width,height});
+    if (inMenu) await page.locator('#more').tap();
+    const notice = page.locator(inMenu ? '#play-menu #fullscreen-status' : '.fullscreen-layout > #fullscreen-status');
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await page.locator('#fullscreen').tap();
+      assert.match(await notice.textContent(), /unavailable/);
+      await checkInViewport('#fullscreen-status');
+      // Finish the actual fade without sleeping three seconds between attempts.
+      assert.deepEqual(await notice.evaluate(element => {
+        const opacity = getComputedStyle(element).opacity;
+        element.getAnimations()[0].finish();
+        return [opacity, getComputedStyle(element).opacity];
+      }), ['1','0'], `fullscreen feedback at ${width}×${height}, attempt ${attempt}`);
+    }
+    if (inMenu) await page.locator('#menu-close').tap();
+  }
+  await page.evaluate(() => delete document.fullscreenEnabled);
   if (await page.evaluate(() => document.fullscreenEnabled)) {
-    await page.setViewportSize({width:844,height:390});
     await page.locator('#fullscreen').tap();
     await checkLayout({kind:'landscape',fullscreen:true});
     assert.ok(await page.locator('#empty-state').isVisible());
     assert.ok(await page.locator('#save-state').isDisabled());
     await page.locator('#exit-fullscreen').tap();
     await waitForFullscreenExit();
-    await page.setViewportSize({width:375,height:812});
   }
+  await page.setViewportSize({width:375,height:812});
   await load();
   await page.evaluate(() => window.scrollTo(0,0));
   await checkLayout({ kind:'portrait' });
@@ -1249,12 +1267,20 @@ try {
   await load(verticalRom);
   await page.locator('#display-effect').selectOption('retro-crt');
   await page.evaluate(() => window.scrollTo(0,0));
-  await checkLayout({ orientation:'vertical', kind:'portrait' });
+  async function checkVerticalPhone(fullscreen = false) {
+    await checkLayout({ orientation:'vertical', kind:'portrait', fullscreen });
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height], [360,560], '375×812 keeps the vertical picture');
+    for (const id of ['sound','volume','more',fullscreen ? 'exit-fullscreen' : 'fullscreen']) {
+      assert.ok(await page.locator(`.right-side .side-tools #${id}`).isVisible(), `${id} fits the 375×812 tool row`);
+    }
+  }
+  await checkVerticalPhone();
   await screenshot('mobile-vertical', false);
   // Keep the previous fullscreen fits on short portraits and retain all
   // ten direct tools above the keypads on a tall phone.
-  for (const [width,height,minWidth,minHeight] of [
-    [375,600,252,392], [480,600,252,392], [580,700,288,448], [390,844,369,574],
+  for (const [width,height,minWidth,minHeight,visible] of [
+    [360,600,225,350,20], [375,600,252,392], [480,600,252,392], [580,700,288,448], [390,844,369,574,21],
   ]) {
     await page.setViewportSize({width,height});
     for (const fullscreen of [false,true]) {
@@ -1267,7 +1293,7 @@ try {
       const image = await page.locator('#screen').boundingBox();
       assert.ok(image.width >= minWidth && image.height >= minHeight,
         `vertical picture ${image.width}×${image.height} at ${width}×${height}, fullscreen=${fullscreen}`);
-      if (width === 390) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), 21);
+      if (visible) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), visible);
       if (fullscreen) {
         await page.locator('#exit-fullscreen').tap();
         await waitForFullscreenExit();
@@ -1290,7 +1316,7 @@ try {
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await page.locator('#fullscreen').tap();
     await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
-    await checkLayout({ orientation:'vertical', kind:'portrait', fullscreen:true });
+    await checkVerticalPhone(true);
     const image = await page.locator('#screen').boundingBox();
     await page.locator('#notice').evaluate(notice => { notice.textContent = 'Test fullscreen save notice'; });
     assert.equal(await page.locator('#notice').evaluate(notice => Boolean(notice.closest('[inert]'))), true);

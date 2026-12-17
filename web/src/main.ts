@@ -731,9 +731,14 @@ async function main() {
   fullscreenButton.addEventListener("click", async () => {
     clearKeys();
     const notice = element("fullscreen-status");
+    function showFailure(message: string) {
+      notice.textContent = message;
+      // A repeated failure can reuse the previous, already faded animation.
+      for (const animation of notice.getAnimations()) animation.currentTime = 0;
+    }
     notice.textContent = "";
     if (!document.fullscreenEnabled || !game.requestFullscreen) {
-      notice.textContent = "Fullscreen is unavailable.";
+      showFailure("Fullscreen is unavailable.");
       return;
     }
     windowedScroll = { left: window.scrollX, top: window.scrollY };
@@ -741,7 +746,7 @@ async function main() {
       await game.requestFullscreen();
     } catch {
       windowedScroll = undefined;
-      notice.textContent = "Could not enter fullscreen.";
+      showFailure("Could not enter fullscreen.");
     }
   });
   function exitFullscreen() {

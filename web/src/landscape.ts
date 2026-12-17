@@ -109,23 +109,26 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const side = Math.min(gutter - 4, 204);
     const narrow = !below && side < 136;
     const width = stacked ? Math.min(204, w - gutter) : side;
-    // More, fullscreen and both holds can share a row with 2px gaps.
+    // More and fullscreen can share a row with both holds or mute and volume.
     const fitsCombined = width >= 4 * 44 + 3 * 2;
     let height = Math.min(h, 480);
     let compactPad = 96;
+    let toolRow = 48;
     if (portrait && vertical && side >= 148) {
       // START fits beside A/B. Keep 20px clear of the pad, with at
       // least 2px between pad rows and 2px of stagger for A/B.
       const minPad = 2 * 44 + 2;
       const gameplay = minPad + 20 + 44 + 2;
       // Restore the second row once it fits below a 2× native picture.
-      const minimumTools = fitsCombined ? 48 : 96;
-      const reserve = Math.max(gameplay + minimumTools, Math.min(h - 2 * 224, gameplay + 96));
+      const compactRow = 44 + 2;
+      const minimumTools = fitsCombined ? compactRow : 2 * compactRow;
+      const reserve = Math.max(gameplay + minimumTools, Math.min(h - 2 * 224, gameplay + 2 * compactRow));
       const picture = Math.floor(Math.min(w / 9, (h - reserve) / 14)) * 14;
       height = Math.min(352, h - picture);
-      // Share leftover pixels between pad spacing and the A/B stagger.
-      const toolHeight = height >= gameplay + 96 ? 96 : 48;
-      compactPad = Math.min(96, minPad + Math.floor((height - gameplay - toolHeight) / 2));
+      // Restore 4px gaps before sharing any surplus between the pad and A/B.
+      const rows = height >= gameplay + 2 * compactRow ? 2 : 1;
+      if (height < gameplay + rows * toolRow) toolRow = compactRow;
+      compactPad = Math.min(96, minPad + Math.floor((height - gameplay - rows * toolRow) / 2));
     } else if (portrait) {
       // Narrow vertical layouts need a separate START row.
       const picture = vertical ? Math.floor(w / 9) * 14 : Math.floor(w / 14) * 9;
@@ -147,34 +150,34 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     layout.style.setProperty("--rows", `${height}px`);
     if (vertical) move(x, right);
     move(status, layout);
-    if (!active) move(find("#fullscreen-status"), layout);
 
     // Budget the actual hit boxes first. Keep START below A/B, or inside
     // the right column beside A/B and clear of X on wide vertical layouts.
-    // Each tool row takes 44px plus a 4px gap.
-    const available = stacked ? 100 : height - (vertical ? pad + 4 : 0);
+    const gap = toolRow - 44;
+    right.style.rowGap = `${gap}px`;
+    const available = stacked ? 100 : height - (vertical ? pad + gap : 0);
     let spare = height - (vertical ? pad + 4 : 2 * pad + 8);
     // Three targets plus the A/B gap take 136px, leaving at least 12px
     // beside START. Prefer the lower row in horizontal games when it fits.
     const alongside = stacked || ((vertical || height < 205) && width >= 148);
     // At least one hold row and a slightly staggered pair of face buttons.
-    const free = available - 48 - 45;
-    // X follows the actions with a 4px flex gap. When START sits between
+    const free = available - toolRow - 45;
+    // X follows the actions with a flex gap. When START sits between
     // the two groups, split the remaining clearance across both edges.
-    const between = Math.floor((free - 44 + 4) / 2);
+    const between = Math.floor((free - 44 + gap) / 2);
     const separate = vertical && !alongside && between < 12;
     let clearance = 20;
-    if (alongside) clearance = Math.min(20, width - 136, vertical ? free + 4 : 20);
+    if (alongside) clearance = Math.min(20, width - 136, vertical ? free + gap : 20);
     else if (vertical) clearance = separate ? 0 : Math.min(20, between);
     else clearance = Math.min(20, free - 44 - 48); // START and More/fullscreen
     const startRow = alongside || separate ? 0 : 44 + clearance;
-    const padGap = vertical && !separate ? clearance - 4 : 0;
+    const padGap = vertical && !separate ? clearance - gap : 0;
     const room = available - startRow - padGap - 44;
     // More/fullscreen, audio, holds and (only on narrow sides) multiplier.
     // Leave any unused rows to the diagonal A/B arrangement.
     const inlineMultiplier = width >= 172;
-    const toolRows = Math.min(inlineMultiplier ? 3 : 4, Math.floor((room - 1) / 48));
-    const offset = Math.min(24, room - toolRows * 48);
+    const toolRows = Math.min(inlineMultiplier ? 3 : 4, Math.floor((room - 1) / toolRow));
+    const offset = Math.min(24, room - toolRows * toolRow);
     let extra = toolRows - 1; // always reserve both hold buttons
     layout.classList.toggle("alongside", alongside);
     layout.style.setProperty("--clearance", `${clearance}px`);
@@ -186,12 +189,12 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       move(start, left, settings);
       spare -= 48;
     }
-    // Keep the usual 4px gaps whenever all four buttons fit with them.
     const combined = stacked || (extra === 0 && fitsCombined);
-    tools.classList.toggle("compact", combined && fitsCombined && width < 188);
     const toolsLeft = !combined && extra === 0;
     move(tools, toolsLeft ? left : right, toolsLeft ? settings : actions);
-    move(active ? exit : find("#fullscreen"), combined && !fitsCombined ? overflow : tools);
+    const inMenu = combined && !fitsCombined;
+    move(active ? exit : find("#fullscreen"), inMenu ? overflow : tools);
+    if (!active) move(find("#fullscreen-status"), inMenu ? menu : layout, inMenu ? overflow : null);
     if (toolsLeft) spare -= 48;
     else if (!combined) extra--;
     move(speed, combined ? tools : right, combined ? null : actions);
@@ -203,8 +206,10 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     }
 
     // Mute can share the More/fullscreen row even when the slider cannot.
+    const inlineAudio = !extra && !combined && !toolsLeft && fitsCombined;
+    tools.classList.toggle("compact", (combined || inlineAudio) && fitsCombined && width < 188);
     if (extra) move(audio, right, speed);
-    else if (!combined && !toolsLeft && width >= 188) move(audio, tools, more);
+    else if (inlineAudio) move(audio, tools, more);
     else if (!combined && !toolsLeft && width >= 140) {
       move(find("#sound"), tools, more);
       move(audio, overflow);

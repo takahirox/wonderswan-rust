@@ -727,7 +727,7 @@ main:has(#game[data-touch]) {
   gap: 4px;
 }
 [data-touch] .side-tools:has(.sound-controls) { width: 100%; }
-[data-touch] .side-tools .sound-controls { flex: 1; min-width: 92px; }
+[data-touch] .side-tools .sound-controls { flex: 1; min-width: 90px; }
 [data-touch] .right-side #volume { flex: 1; width: 0; min-width: 44px; }
 [data-touch] .right-side #volume-value { display: none; }
 [data-touch] #play-menu .sound-controls { flex: auto; }
@@ -757,7 +757,7 @@ main:has(#game[data-touch]) {
   grid-template-columns: 44px 44px;
 }
 [data-touch] .side-tools.compact,
-[data-touch] .side-tools.compact #speed-controls { column-gap: 2px; }
+[data-touch] .side-tools.compact :is(#speed-controls, .sound-controls) { column-gap: 2px; }
 [data-touch] #speed-controls #speed-multiplier { grid-area: 1 / 1 / 2 / 3; }
 [data-touch] .inline-speed #speed-controls { grid-template-columns: 76px 44px 44px; }
 [data-touch] .inline-speed #speed-controls #speed-multiplier { grid-column: 1; }
@@ -835,7 +835,8 @@ main:has(#game[data-touch]) {
 #play-menu .feedback { border: 0; margin-top: 0; padding: 0; }
 #play-menu .state-controls { flex-basis: auto; }
 #play-menu #state-status { margin-block: 8px; }
-.fullscreen-layout > #fullscreen-status:empty { display: none; }
+#play-menu #fullscreen-status { position: static; }
+#fullscreen-status:empty { display: none; }
 .fullscreen-layout > #fullscreen-status, .fullscreen-layout > #state-status {
   position: absolute;
   top: 4px;
@@ -859,7 +860,8 @@ main:has(#game[data-touch]) {
   background: #9d2d29;
   color: white;
 }
-.fullscreen-layout > #fullscreen-status, .fullscreen-layout > #state-status[data-error] { animation: fade-status 3s forwards; }
+:is(.fullscreen-layout, #play-menu) > #fullscreen-status,
+.fullscreen-layout > #state-status[data-error] { animation: fade-status 3s forwards; }
 @keyframes fade-status {
   90% { opacity: 1; }
   100% { opacity: 0; }

@@ -18,7 +18,7 @@ new modes.
 | 375×812 | Horizontal | 350×225 | 350×225 | 364×234 | 20 |
 | 375×812 | Vertical | 216×336 | 252×392 | 360×560 | 20 |
 | 360×640 | Horizontal | 336×216 | 336×216 | 350×225 | 20 |
-| 360×640 | Vertical | 171×266 | 243×378 | 243×378 | 20 |
+| 360×640 | Vertical | 171×266 | 243×378 | 252×392 | 20 |
 | 844×390 | Horizontal | 364×234 | 602×387 | 602×387 | 20 |
 | 844×390 | Vertical | 153×238 | 243×378 | 243×378 | 20 |
 | 812×375 | Horizontal | 350×225 | 574×369 | 574×369 | 20 |
@@ -52,16 +52,24 @@ measured at least 44×44 CSS pixels.
 
 | Viewport | Reviewed picture | Revised picture | Revised controller height | Visible controls |
 | --- | ---: | ---: | ---: | ---: |
+| 360×600 | 216×336 | 225×350 | 250 | 20 |
 | 480×600 | 216×336 | 252×392 | 208 | 18 |
 | 580×700 | 243×378 | 288×448 | 252 | 21 |
 | 390×844 | 315×490 | 378×588 | 256 | 21 |
-| 375×812 | 288×448 | 360×560 | 252 | 20 |
+| 375×812 | 288×448 | 360×560 | 252 | 21 |
 
-At 480×600 the holds share a row with More and fullscreen. Audio and the
-speed multiplier move into More. At 580×700 and 390×844 a second row fits
-and all tools stay visible. At 375×812 the narrower row keeps mute visible
-and puts the slider in More. A separate sweep of 319 portrait sizes found
-no clipping or overlap, with at least 12px of START clearance throughout.
+At 360×600, 2px gaps below the two tool rows preserve the previous
+fullscreen picture size. At 480×600 the holds share a row with More and
+fullscreen. Audio and the speed multiplier move into More. At 580×700
+and 390×844 a second row fits and all tools stay visible.
+At 375×812, 2px horizontal gaps fit mute,
+a 45×44 volume slider, More and fullscreen in the 183px right column.
+
+An earlier sweep of 319 portrait sizes found no clipping or overlap,
+with at least 12px of START clearance throughout. With the revised gaps,
+220 windowed layouts near the spacing thresholds (320–390px wide and
+598–812px tall) kept at least 20px of clearance, with no clipped or
+overlapping controls.
 
 ## Screenshots
 
