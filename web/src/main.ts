@@ -4,6 +4,7 @@ import {
 } from "./saves";
 import { RewindHistory } from "./rewind";
 import { touchControls } from "./landscape";
+import { joystick } from "./joystick";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -169,6 +170,7 @@ async function main() {
   const pressed = new Set<string>();
   const pointers = new Map<number, HTMLButtonElement>();
   const activated = new Map<string, HTMLButtonElement>();
+  const sticks = (["x", "y"] as const).map(key => joystick(key, clearKeys, updateButtons, beginTouch));
   const bindings: Record<string, number> = {
     ArrowUp: 16, KeyW: 16, ArrowRight: 32, KeyD: 32,
     ArrowDown: 64, KeyS: 64, ArrowLeft: 128, KeyA: 128,
@@ -180,6 +182,7 @@ async function main() {
     let mask = [...pressed].reduce((mask, code) => mask | bindings[code], 0);
     for (const button of pointers.values()) mask |= Number(button.dataset.button);
     for (const button of activated.values()) mask |= Number(button.dataset.button);
+    for (const stick of sticks) mask |= stick.mask(orientation === "vertical");
     machine.set_buttons(mask);
     for (const button of touchButtons) button.classList.toggle("is-pressed", (mask & Number(button.dataset.button)) !== 0);
   }
@@ -189,6 +192,7 @@ async function main() {
       if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
     }
     pointers.clear();
+    for (const stick of sticks) stick.clear();
     activated.clear();
     updateButtons();
   }
@@ -357,6 +361,7 @@ async function main() {
     rewindButton.disabled = !rewind.available || loading || faulted || states.busy;
     speedButton.disabled = !running || rewind.active;
     for (const button of touchButtons) button.disabled = !running || rewind.active;
+    for (const stick of sticks) stick.region.ariaDisabled = String(!running || rewind.active);
     states.refresh();
     updateDiagnostics();
     sizeScreen();
@@ -813,7 +818,7 @@ async function main() {
     if (event.isTrusted && running && canFocusGame() && sound.needsUnlock) sound.unlock();
   }
   // Mouse presses grant activation on down, touch and pen on release.
-  for (const control of [screenFrame, ...touchButtons, speedButton, rewindButton]) {
+  for (const control of [screenFrame, ...touchButtons, ...sticks.map(stick => stick.region), speedButton, rewindButton]) {
     control.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button === 0) unlockGameAudio(event);
     });
@@ -926,12 +931,16 @@ async function main() {
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
+  function beginTouch(event: PointerEvent, target: HTMLElement) {
+    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return false;
+    event.preventDefault();
+    canvas.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    return true;
+  }
   for (const button of touchButtons) {
     button.addEventListener("pointerdown", (event) => {
-      if (!running || help.open || states.open || (event.pointerType === "mouse" && event.button !== 0)) return;
-      event.preventDefault();
-      canvas.focus({ preventScroll: true });
-      button.setPointerCapture(event.pointerId);
+      if (!beginTouch(event, button)) return;
       pointers.set(event.pointerId, button);
       updateButtons();
     });

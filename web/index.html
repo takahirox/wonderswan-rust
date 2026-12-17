@@ -229,6 +229,26 @@
         </dialog>
         <dialog id="help" aria-labelledby="help-title">
           <div class="dialog-heading"><h2 id="help-title">Help</h2><button id="help-close" type="button" autofocus>Close</button></div>
+          <section id="directional-input" aria-labelledby="controls-title">
+            <h3 id="controls-title">Controls</h3>
+            <fieldset>
+              <legend>Directional input</legend>
+              <label>X Keypad
+                <select id="x-input">
+                  <option value="dpad">D-pad</option>
+                  <option value="fixed">Fixed joystick</option>
+                  <option value="floating">Floating joystick</option>
+                </select>
+              </label>
+              <label>Y Keypad
+                <select id="y-input">
+                  <option value="dpad">D-pad</option>
+                  <option value="fixed">Fixed joystick</option>
+                  <option value="floating">Floating joystick</option>
+                </select>
+              </label>
+            </fieldset>
+          </section>
           <p>Choose Insert cartridge → Open local ROM… to open a .ws or .wsc file.
             The player remembers a copy in this browser when storage is available.
             Pick it again under My cartridges, or choose Remove to delete the copy and keep your progress.

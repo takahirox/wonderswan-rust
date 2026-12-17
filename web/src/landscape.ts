@@ -13,6 +13,7 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
   const tools = find(".side-tools");
   const menu = find("#play-menu") as HTMLDialogElement;
   const overflow = find(".menu-controls");
+  const directional = find("#directional-input");
   const more = find("#more");
   const status = find("#state-status");
   const canvas = find("#screen");
@@ -49,6 +50,7 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     more.focus({ preventScroll: true });
     overflow.before(status);
     move(pause, overflow, overflow.firstElementChild);
+    move(directional, menu);
     move(feedback, menu);
     move(warning, menu);
     menu.showModal();
@@ -56,6 +58,7 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
   menu.addEventListener("close", () => {
     if (menu.open || !homes.has(pause)) return;
     restore(pause);
+    restore(directional);
     restore(feedback);
     restore(warning);
     layout.append(status);

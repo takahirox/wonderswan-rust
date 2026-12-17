@@ -240,6 +240,7 @@ canvas {
   font-size: 14px;
 }
 .dpad {
+  position: relative;
   display: grid;
   grid-template-areas: ". up ." "left . right" ". down .";
   grid-template-columns: repeat(3, 44px);
@@ -251,6 +252,62 @@ canvas {
 }
 .y-pad { grid-area: y; }
 .x-pad { grid-area: x; }
+.dpad:is([data-input="fixed"], [data-input="floating"]) button { visibility: hidden; }
+.joystick {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  background: #2f3637;
+  box-shadow: inset 0 0 0 1px #9cadaa;
+  border-radius: 14px;
+  color: var(--accent);
+}
+/* The rectangular stick also occupies the unused corners of a D-pad.
+   Keep the upper left corner clear of the offset START hit area. */
+.offset-start .x-pad .joystick { top: 10px; }
+.joystick[aria-disabled="true"] { opacity: .55; }
+.joystick::before, .joystick::after {
+  position: absolute;
+  content: "";
+  left: var(--x, 50%);
+  top: var(--y, 50%);
+  transform: translate(-50%, -50%);
+  width: 90cqmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #637972;
+  box-shadow: inset 0 0 0 2px #b9cec6;
+}
+.joystick::after {
+  content: attr(data-label);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  width: 40cqmin;
+  left: clamp(20cqmin, var(--x, 50%) + var(--dx, 0px), 100% - 20cqmin);
+  top: clamp(20cqmin, var(--y, 50%) + var(--dy, 0px), 100% - 20cqmin);
+  background: var(--surface);
+  box-shadow: 0 2px 4px #0004;
+}
+[data-input="floating"] .joystick:not(.is-held)::before {
+  width: 65cqmin;
+  border: 2px dashed #9cadaa;
+  background: transparent;
+  box-shadow: none;
+}
+[data-input="floating"] .joystick:not(.is-held)::after {
+  background: transparent;
+  color: #c9dfd8;
+  box-shadow: none;
+}
+.joystick.is-held { box-shadow: inset 0 0 0 2px #a2dfc6; }
+.joystick.is-deflected::before { background: var(--accent); }
+.joystick.is-deflected::after { background: #c1f6df; }
 #game[data-orientation="vertical"] .dpad {
   grid-template-areas: ". right ." "up . down" ". left .";
 }
@@ -310,6 +367,18 @@ dialog::backdrop { background: #101a17a8; }
 .dialog-heading { position: sticky; top: 0; z-index: 1; background: var(--surface); padding-block: 10px; }
 dialog h2 { font-size: 20px; }
 dialog h3 { font-size: 15px; margin: 16px 0 4px; }
+#directional-input fieldset { margin: 0 0 12px; min-width: 0; border: 0; padding: 0; }
+#directional-input legend { padding: 0; color: var(--muted); font-size: 14px; }
+#play-menu #controls-title { display: none; }
+#play-menu #directional-input legend { margin-top: 12px; color: inherit; font-weight: 600; }
+#directional-input label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 6px;
+}
 dialog p, dialog label { font-size: 14px; }
 dialog p { margin-top: 6px; color: var(--muted); }
 #state-picker {
