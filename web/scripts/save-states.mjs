@@ -682,7 +682,22 @@ async function fullscreenTouchChecks(page, rom) {
   assert.deepEqual(await geometry(), gameplayGeometry);
   await start.tap();
   assert.equal(await page.evaluate(() => window.gameplayPointerDown), 1);
+
+  // A failed write remains actionable after rotation and after the toast fades.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Emulation.setDeviceMetricsOverride', {width:844,height:390,mobile:true,deviceScaleFactor:1});
+  await page.locator('#more').waitFor();
+  const landscape = await geometry();
+  await page.locator('#more').tap();
+  await status(page, '#play-menu #state-status', 'Could not save state.');
+  await page.locator('#menu-close').tap();
+  await page.locator('#save-state').tap();
+  await status(page, '#state-status', 'Save state saved.');
+  await page.locator('#load-state').tap();
+  await status(page, '#state-status', 'Save state loaded.');
+  assert.deepEqual(await geometry(), landscape);
   await page.locator('#exit-fullscreen').tap();
+  await session.detach();
   await page.waitForFunction(() => !document.fullscreenElement && document.activeElement.id === 'fullscreen',
     undefined, { polling: 30 });
 }

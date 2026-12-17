@@ -98,8 +98,12 @@ Keep your original ROM files and exported save states separately.
    A game that was playing resumes automatically when you return. If you chose
    **Pause**, use **Resume** to play again.
    **Fullscreen** shows the game picture and, on touch screens, the controller.
-   Rewind, speed, **Save state**, **Save**, **Load**, and **Exit fullscreen** sit above the
-   picture. Use **Exit fullscreen** or Escape on a keyboard to return.
+   In landscape fullscreen on a touch screen, hold a direction on the left
+   while holding speed or rewind on the right. Look for **Save**, **Load**,
+   the state picker and sound controls on the left. **More** opens Pause/Resume,
+   any controls that don’t fit and details of warnings marked with **!**.
+   Other fullscreen layouts keep the controls above the picture.
+   Use **Exit fullscreen** or Escape on a keyboard to return.
    Hold **F** or the speed icon to change speed and pitch together. Release to
    return to 1×. The browser remembers your multiplier (default 2×). Fast speeds
    depend on the device.
@@ -133,7 +137,7 @@ Keep your original ROM files and exported save states separately.
    registers or accuracy claims.
 
 Small and touch screens show both X and Y keypads plus A, B, and Start.
-The toolbar sits above the game and the cartridge slot follows the gameplay
+In windowed play the toolbar sits above the game and the cartridge slot follows the gameplay
 area. On short screens, scroll to reach the toolbar or cartridge slot.
 Horizontal games put Y above X on the left, beside the screen when space
 allows. Vertical games put Y at the lower left and X at the lower right.
@@ -335,6 +339,8 @@ reset/modal/visibility races, and execution errors. Dialog focus/Escape,
 conditional resume, Debug Mode, fullscreen and API failures, and initialization
 retry remain covered. Layout checks cover desktop, 375×812 portrait, 320×568
 with simulated safe areas, and 812×375 landscape with both game orientations.
+[Landscape fullscreen checks](docs/issue-170-validation.md) exercise rotation,
+picture bounds, safe areas, overflow controls and independent touch holds.
 Both keypads and A/B/Start are observed through CPU-produced bit tiles, including
 combined presses. Rewind checks compare historical screens and stereo samples,
 exercise eviction and failed native writes, and reopen recent play independently

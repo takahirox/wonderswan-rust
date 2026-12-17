@@ -3,6 +3,7 @@ import {
   commitRewind, readSession, readCheckpoint, ResumeWriter,
 } from "./saves";
 import { RewindHistory } from "./rewind";
+import { landscapeControls } from "./landscape";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -682,8 +683,9 @@ async function main() {
     });
   });
 
+  const sides = landscapeControls(game, clearKeys);
   function canFocusGame() {
-    return !pageAway && !document.hidden && !help.open && !picker.open && !states.open;
+    return !pageAway && !document.hidden && !help.open && !picker.open && !states.open && !sides.menu.open;
   }
   settingsButton.addEventListener("click", () => {
     clearKeys();
@@ -758,6 +760,7 @@ async function main() {
       fullscreenManagement.append(stateStatus);
       fullscreenViewport.scrollTo(0, 0);
     } else {
+      sides.reset();
       brand.append(stateControls);
       toolbar.querySelector(".display-control")!.before(speedControls);
       toolbar.append(stateStatus);
@@ -776,9 +779,11 @@ async function main() {
       restoreWindowedView();
     }
   });
-  // Integer scaling where space allows; fractional nearest-neighbor scaling on narrow screens.
+  // Landscape touch play always uses the largest whole-edge fit. Elsewhere
+  // retain the integer preference and the existing 4× limit.
   function sizeScreen() {
     const vertical = orientation === "vertical";
+    const fit = sides.update(gameplayFullscreen, vertical);
     const width = vertical ? 144 : 224;
     const height = vertical ? 224 : 144;
     const bounds = screenFrame.getBoundingClientRect();
@@ -786,10 +791,10 @@ async function main() {
     const top = Math.ceil(bounds.top);
     const spaceWidth = Math.max(0, Math.floor(bounds.right) - left);
     const spaceHeight = Math.max(0, Math.floor(bounds.bottom) - top);
-    const available = Math.min(spaceWidth / width, spaceHeight / height, 4);
+    const available = Math.min(spaceWidth / width, spaceHeight / height);
     // 224 and 144 share a factor of 16. Fractional steps of 1/16 keep both
     // edges on whole CSS pixels, avoiding composited blur at rotated boundaries.
-    const scale = available >= 2 ? Math.floor(available) : Math.floor(available * 16) / 16;
+    const scale = !fit && available >= 2 ? Math.min(4, Math.floor(available)) : Math.floor(available * 16) / 16;
     const presentation = element("screen-presentation");
     presentation.style.width = `${width * scale}px`;
     presentation.style.height = `${height * scale}px`;
@@ -797,8 +802,14 @@ async function main() {
     presentation.style.top = `${top - bounds.top + Math.floor((spaceHeight - height * scale) / 2)}px`;
     display.resize(scale);
   }
-  new ResizeObserver(sizeScreen).observe(screenFrame);
-  window.addEventListener("resize", clearGameInput);
+  const resize = new ResizeObserver(sizeScreen);
+  resize.observe(screenFrame);
+  resize.observe(game);
+  sides.landscape.addEventListener("change", sizeScreen);
+  window.addEventListener("resize", () => {
+    if (gameplayFullscreen && game.hasAttribute("data-landscape")) clearKeys();
+    else clearGameInput();
+  });
 
   function unlockGameAudio(event: Event) {
     if (event.isTrusted && running && canFocusGame() && sound.needsUnlock) sound.unlock();
@@ -856,7 +867,7 @@ async function main() {
   }
 
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && gameplayFullscreen && !help.open && !picker.open && !states.open) {
+    if (event.key === "Escape" && gameplayFullscreen && !help.open && !picker.open && !states.open && !sides.menu.open) {
       exitFullscreen();
       return;
     }

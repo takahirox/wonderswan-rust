@@ -4,6 +4,8 @@ const element = <T extends HTMLElement>(id: string) => document.querySelector<T>
 const formatTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const label = (entry: StateEntry) =>
   [entry.label, formatTime.format(entry.timestamp)].filter(Boolean).join(" · ");
+// Match the picker even across overwrites and saves made in the same second.
+const stateCode = (entry: StateEntry) => entry.id.slice(0, 6).toUpperCase();
 
 interface StateControls {
   scope: () => string | null;
@@ -45,7 +47,14 @@ export function statePicker(controls: StateControls) {
     const selected = scope ? selections.get(scope) : undefined;
     const title = selected ? label(selected) : "New state";
     element("state-selection").textContent = title;
+    // Keep the selected destination visible even when the picker moves to More.
+    const short = selected ? stateCode(selected) : "";
+    trigger.querySelector(".state-code")!.textContent = short;
+    save.querySelector(".state-code")!.textContent = short || "New";
+    save.setAttribute("aria-description", title);
+    load.setAttribute("aria-description", title);
     trigger.title = `Save state: ${title}`;
+    trigger.setAttribute("aria-label", `Save state ${title}`);
     trigger.disabled = busy || !scope;
     save.disabled = busy || !scope || !controls.canSave();
     load.disabled = busy || !selected;
@@ -58,6 +67,7 @@ export function statePicker(controls: StateControls) {
 
   function feedback(text: string, temporary = false) {
     window.clearTimeout(clearStatus);
+    status.toggleAttribute("data-error", !!text && !temporary && !dialog.open);
     status.textContent = dialog.open ? "" : text;
     dialogStatus.textContent = dialog.open ? text : "";
     if (temporary) clearStatus = window.setTimeout(() => {
@@ -136,6 +146,10 @@ export function statePicker(controls: StateControls) {
       image.alt = "";
       const title = document.createElement("span");
       title.textContent = name;
+      const code = document.createElement("span");
+      code.className = "state-code";
+      code.textContent = stateCode(entry);
+      title.prepend(code);
       choice.replaceChildren(image, title);
       const download = button("Export", () => void run(async () => {
         const bytes = await readState(scope, entry.id);
@@ -199,7 +213,11 @@ export function statePicker(controls: StateControls) {
     clearList();
     older.hidden = true;
     newer.hidden = true;
-    if (!busy && !document.hidden) trigger.focus({ preventScroll: true });
+    if (!busy && !document.hidden) {
+      // Rotation can move the trigger into a closed fullscreen menu.
+      const opener = trigger.closest("dialog:not([open])") ? element("more") : trigger;
+      opener.focus({ preventScroll: true });
+    }
   });
   let outside = false;
   function backdrop(event: MouseEvent) {

@@ -22,9 +22,10 @@
           </nav>
           <div class="state-controls" role="group" aria-label="Save state">
             <button id="select-state" type="button" aria-haspopup="dialog" aria-controls="state-picker" disabled>
-              <span class="state-label">Save state</span> <span id="state-selection">New state</span> <span aria-hidden="true">▾</span>
+              <span class="state-label">Save state</span> <span class="state-code"></span>
+              <span id="state-selection">New state</span> <span aria-hidden="true">▾</span>
             </button>
-            <button id="save-state" type="button" disabled>Save</button>
+            <button id="save-state" aria-label="Save" type="button" disabled>Save<span class="state-code"></span></button>
             <button id="load-state" type="button" disabled>Load</button>
           </div>
         </header>
@@ -113,26 +114,43 @@
                 <p id="empty-state">Load a ROM to play</p>
               </div>
               <div id="touch-controls" role="group" aria-label="Touch controller">
-                <div class="dpad y-pad" role="group" aria-label="Y keypad">
-                  <button type="button" data-button="256" aria-label="Y1 (I)" disabled>Y1</button>
-                  <button type="button" data-button="512" aria-label="Y2 (L)" disabled>Y2</button>
-                  <button type="button" data-button="1024" aria-label="Y3 (K)" disabled>Y3</button>
-                  <button type="button" data-button="2048" aria-label="Y4 (J)" disabled>Y4</button>
+                <div class="left-side">
+                  <div class="side-settings"></div>
+                  <div class="dpad y-pad" role="group" aria-label="Y keypad">
+                    <button type="button" data-button="256" aria-label="Y1 (I)" disabled>Y1</button>
+                    <button type="button" data-button="512" aria-label="Y2 (L)" disabled>Y2</button>
+                    <button type="button" data-button="1024" aria-label="Y3 (K)" disabled>Y3</button>
+                    <button type="button" data-button="2048" aria-label="Y4 (J)" disabled>Y4</button>
+                  </div>
+                  <div class="dpad x-pad" role="group" aria-label="X keypad">
+                    <button type="button" data-button="16" aria-label="X1 (Up arrow / W)" disabled>X1</button>
+                    <button type="button" data-button="32" aria-label="X2 (Right arrow / D)" disabled>X2</button>
+                    <button type="button" data-button="64" aria-label="X3 (Down arrow / S)" disabled>X3</button>
+                    <button type="button" data-button="128" aria-label="X4 (Left arrow / A)" disabled>X4</button>
+                  </div>
                 </div>
-                <div class="dpad x-pad" role="group" aria-label="X keypad">
-                  <button type="button" data-button="16" aria-label="X1 (Up arrow / W)" disabled>X1</button>
-                  <button type="button" data-button="32" aria-label="X2 (Right arrow / D)" disabled>X2</button>
-                  <button type="button" data-button="64" aria-label="X3 (Down arrow / S)" disabled>X3</button>
-                  <button type="button" data-button="128" aria-label="X4 (Left arrow / A)" disabled>X4</button>
+                <div class="right-side">
+                  <div class="side-actions">
+                    <div class="action-buttons" role="group" aria-label="A and B buttons">
+                      <button type="button" data-button="4" aria-label="A (Z)" disabled>A</button>
+                      <button type="button" data-button="8" aria-label="B (X)" disabled>B</button>
+                    </div>
+                    <button class="start" type="button" data-button="2" aria-label="Start (Enter)" disabled>Start</button>
+                  </div>
                 </div>
-                <div class="action-buttons" role="group" aria-label="A and B buttons">
-                  <button type="button" data-button="4" aria-label="A (Z)" disabled>A</button>
-                  <button type="button" data-button="8" aria-label="B (X)" disabled>B</button>
-                </div>
-                <button class="start" type="button" data-button="2" aria-label="Start (Enter)" disabled>Start</button>
               </div>
             </div>
           </div>
+          <div class="side-tools">
+            <button type="button" id="more" aria-describedby="state-status notice rtc-notice console-notice error" aria-haspopup="dialog" aria-controls="play-menu">More</button>
+          </div>
+          <dialog id="play-menu" aria-labelledby="play-menu-title" closedby="any">
+            <div class="dialog-heading">
+              <h2 id="play-menu-title">Player controls</h2>
+              <button id="menu-close" type="button" autofocus>Close</button>
+            </div>
+            <div class="menu-controls"></div>
+          </dialog>
           <dialog id="state-picker" aria-labelledby="state-picker-title">
             <div class="dialog-heading">
               <h2 id="state-picker-title">Save state</h2>
@@ -262,7 +280,8 @@
           <p id="orientation-help">Auto uses the cartridge header. Choose Horizontal or Vertical to rotate the picture and touch controls together without restarting. Your choice is saved in this browser for this cartridge’s ROM contents. Turning your phone only changes how the player fits on screen.</p>
           <p>Each keypad keeps its physical X or Y labels and keyboard bindings. Clockwise from the top, the buttons are 1, 2, 3, 4 in Horizontal and 2, 3, 4, 1 in Vertical.</p>
           <h3>Display</h3>
-          <p>Fullscreen keeps rewind, speed controls, Save state picker, Save and Load above the picture, with the controller on touch screens.
+          <p>In landscape fullscreen on a touch screen, hold speed or rewind on the right.
+            Look for Save, Load and sound controls on the left. Open More for Pause, any controls that don’t fit and storage warnings.
             Use Exit fullscreen or Escape to return to the player. Your browser may leave fullscreen when opening a file dialog.</p>
           <p>Retro CRT adds a mask and scanlines. Clean shows sharp pixels. LCD Light adds subtle cells and persistence. LCD Authentic uses a stronger effect tailored to each console. Your choice stays in this browser. If graphics effects fail, the player uses Clean.</p>
           <p>After choosing a display effect, press Escape or click the game screen to return to gameplay input.</p>
