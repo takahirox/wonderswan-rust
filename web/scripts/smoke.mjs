@@ -147,7 +147,7 @@ async function checkIconButton(name) {
   assert.equal(await button.locator('svg[aria-hidden="true"]').isVisible(), true);
 }
 async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fullscreen = false,
-  insets } = {}) {
+  insets, minStartGap } = {}) {
   // Let ResizeObserver snap the canvas edges after the grid reflows.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const layout = await page.locator('#screen').evaluate(canvas => {
@@ -269,7 +269,7 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       Math.max(0, t.left - start.right, start.left - t.right),
       Math.max(0, t.top - start.bottom, start.top - t.bottom))));
     const cramped = safe.bottom - safe.top < 230 || safe.right - safe.left < 330;
-    assert.ok(gap >= (cramped ? 12 : 20), `START clearance ${gap}px at ${layout.viewport} ${orientation}`);
+    assert.ok(gap >= (minStartGap ?? (cramped ? 12 : 20)), `START clearance ${gap}px at ${layout.viewport} ${orientation}`);
     const onRight = t => (layout.stacked ? t.left + t.width / 2 : t.left) >= middle;
     assert.ok(yPad.right <= middle && onRight(a) && onRight(b), `${orientation} controls at ${layout.viewport}`);
     if (!cramped || layout.stacked) assert.ok(start.left >= middle);
@@ -1279,17 +1279,22 @@ try {
   await screenshot('mobile-vertical', false);
   // Keep the previous fullscreen fits on short portraits and retain all
   // ten direct tools above the keypads on a tall phone.
-  for (const [width,height,minWidth,minHeight,visible] of [
-    [360,600,225,350,20], [375,600,252,392], [480,600,252,392], [580,700,288,448], [390,844,369,574,21],
+  const noInsets = {top:0,right:0,bottom:0,left:0};
+  for (const [width,height,minWidth,minHeight,{visible,insets,minStartGap} = {}] of [
+    [360,600,225,350,{visible:20}], [375,600,252,392], [480,600,252,392], [580,700,288,448],
+    [390,844,369,574,{visible:21}],
+    [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:12}],
+    [360,640,225,350,{insets:{top:24,bottom:24,left:0,right:0},minStartGap:14}],
   ]) {
     await page.setViewportSize({width,height});
+    if (insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
     for (const fullscreen of [false,true]) {
       if (fullscreen) {
         if (!await page.evaluate(() => document.fullscreenEnabled)) break;
         await page.locator('#fullscreen').tap();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
       }
-      await checkLayout({orientation:'vertical',kind:'portrait',fullscreen});
+      await checkLayout({orientation:'vertical',kind:'portrait',fullscreen,insets,minStartGap});
       const image = await page.locator('#screen').boundingBox();
       assert.ok(image.width >= minWidth && image.height >= minHeight,
         `vertical picture ${image.width}×${image.height} at ${width}×${height}, fullscreen=${fullscreen}`);
@@ -1299,6 +1304,7 @@ try {
         await waitForFullscreenExit();
       }
     }
+    if (insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:noInsets});
   }
   await page.setViewportSize({ width:375,height:736 });
   await page.evaluate(() => window.scrollTo(0,0));
@@ -1504,7 +1510,6 @@ try {
   console.log('480×320 and 540×320 windowed gameplay fit the picture and all eleven touch controls in both orientations after selection');
 
   const compactInsets = {top:0,right:44,bottom:21,left:44};
-  const noInsets = {top:0,right:0,bottom:0,left:0};
   async function checkCompactPicture(orientation, insets, minSize = 140) {
     const {width, height} = await checkGameplayInViewport(insets);
     const longEdge = orientation === 'horizontal' ? width : height;

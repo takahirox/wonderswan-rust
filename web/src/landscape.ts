@@ -106,7 +106,10 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const gutter = portrait ? Math.floor(w / 2)
       : stacked ? Math.min(140, w - stackedUnits * step)
       : below ? 96 : Math.floor((w - units * step) / 2);
-    const side = Math.min(gutter - 4, 204);
+    // Three 44px targets, the 4px A/B gap and 12px beside START.
+    const alongsideWidth = 3 * 44 + 4 + 12;
+    const minSide = portrait && vertical && gutter >= alongsideWidth ? alongsideWidth : 0;
+    const side = Math.max(minSide, Math.min(gutter - 4, 204));
     const narrow = !below && side < 136;
     const width = stacked ? Math.min(204, w - gutter) : side;
     // More and fullscreen can share a row with both holds or mute and volume.
@@ -114,21 +117,27 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     let height = Math.min(h, 480);
     let compactPad = 96;
     let toolRow = 48;
-    if (portrait && vertical && side >= 148) {
-      // START fits beside A/B. Keep 20px clear of the pad, with at
-      // least 2px between pad rows and 2px of stagger for A/B.
+    let clearance = 20;
+    if (portrait && vertical && side >= alongsideWidth) {
+      // Keep 2px between pad rows and at least 2px of stagger for A/B.
       const minPad = 2 * 44 + 2;
-      const gameplay = minPad + 20 + 44 + 2;
-      // Restore the second row once it fits below a 2× native picture.
+      const gameplay = minPad + 44 + 2;
       const compactRow = 44 + 2;
-      const minimumTools = fitsCombined ? compactRow : 2 * compactRow;
-      const reserve = Math.max(gameplay + minimumTools, Math.min(h - 2 * 224, gameplay + 2 * compactRow));
+      // With a combined row, restore the second row below a 2× picture.
+      // When both rows are essential, allow 12px of START clearance, then
+      // put spare pixels from the whole-edge picture fit back into the gap.
+      const twoRows = gameplay + 2 * compactRow;
+      const reserve = fitsCombined
+        ? Math.max(gameplay + clearance + compactRow, Math.min(h - 2 * 224, twoRows + clearance))
+        : twoRows + 12;
       const picture = Math.floor(Math.min(w / 9, (h - reserve) / 14)) * 14;
       height = Math.min(352, h - picture);
+      const rows = fitsCombined && height < twoRows + clearance ? 1 : 2;
+      clearance = Math.min(clearance, height - gameplay - rows * compactRow);
       // Restore 4px gaps before sharing any surplus between the pad and A/B.
-      const rows = height >= gameplay + 2 * compactRow ? 2 : 1;
-      if (height < gameplay + rows * toolRow) toolRow = compactRow;
-      compactPad = Math.min(96, minPad + Math.floor((height - gameplay - rows * toolRow) / 2));
+      const room = height - gameplay - clearance;
+      if (room < rows * toolRow) toolRow = compactRow;
+      compactPad = Math.min(96, minPad + Math.floor((room - rows * toolRow) / 2));
     } else if (portrait) {
       // Narrow vertical layouts need a separate START row.
       const picture = vertical ? Math.floor(w / 9) * 14 : Math.floor(w / 14) * 9;
@@ -157,17 +166,15 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     right.style.rowGap = `${gap}px`;
     const available = stacked ? 100 : height - (vertical ? pad + gap : 0);
     let spare = height - (vertical ? pad + 4 : 2 * pad + 8);
-    // Three targets plus the A/B gap take 136px, leaving at least 12px
-    // beside START. Prefer the lower row in horizontal games when it fits.
-    const alongside = stacked || ((vertical || height < 205) && width >= 148);
+    // Prefer the lower row in horizontal games when it fits.
+    const alongside = stacked || ((vertical || height < 205) && width >= alongsideWidth);
     // At least one hold row and a slightly staggered pair of face buttons.
     const free = available - toolRow - 45;
     // X follows the actions with a flex gap. When START sits between
     // the two groups, split the remaining clearance across both edges.
     const between = Math.floor((free - 44 + gap) / 2);
     const separate = vertical && !alongside && between < 12;
-    let clearance = 20;
-    if (alongside) clearance = Math.min(20, width - 136, vertical ? free + gap : 20);
+    if (alongside) clearance = Math.min(clearance, width - 136, vertical ? free + gap : 20);
     else if (vertical) clearance = separate ? 0 : Math.min(20, between);
     else clearance = Math.min(20, free - 44 - 48); // START and More/fullscreen
     const startRow = alongside || separate ? 0 : 44 + clearance;
