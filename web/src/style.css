@@ -549,77 +549,6 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   }
 }
 
-@media (any-pointer: coarse) and (orientation: landscape) {
-  :root { --page-gutter: 12px; }
-  main { padding-top: max(6px, env(safe-area-inset-top)); }
-  .brand { margin-bottom: 6px; }
-  .feedback-row { display: flex; align-items: start; gap: 12px; }
-  .feedback-row p { flex: 1; min-width: 0; }
-  .feedback-row button { flex: none; }
-
-  @container player (width >= 280px) {
-    #game:not(:fullscreen) {
-      --game-height: max(var(--game-min-height, 224px), calc(100dvh - 150px));
-      min-height: var(--game-height);
-      align-items: center;
-      gap: 8px;
-    }
-    #game[data-orientation]:not(:fullscreen) .screen-frame {
-      align-self: stretch;
-      height: auto;
-      aspect-ratio: auto;
-    }
-    #game:not(:fullscreen) .action-buttons {
-      grid-template-rows: 24px 44px;
-      row-gap: 0;
-      align-items: start;
-      margin-bottom: 0;
-    }
-    #game[data-orientation="vertical"]:not(:fullscreen) .start { margin-bottom: 0; }
-  }
-
-  /* Below 440px of usable width, the side columns would leave too little
-     room for the picture. The compact grid needs 280px for its controls and gaps. */
-  @container player (280px <= width < 440px) {
-    #game[data-orientation="horizontal"]:not(:fullscreen) {
-      grid-template:
-        "y screen screen" minmax(108px, 1fr)
-        "x screen screen" minmax(32px, 1fr)
-        "x start  actions" 68px / 136px minmax(44px, 1fr) 92px;
-      column-gap: 4px;
-    }
-    #game:not(:fullscreen) .start { width: min(52px, 100%); }
-    #game[data-orientation="vertical"]:not(:fullscreen) {
-      /* Leave 144px for the picture above the 108px pad row and 8px gap. */
-      --game-min-height: 260px;
-    }
-  }
-
-  @container player (width >= 440px) {
-    #game:not(:fullscreen) {
-      grid-template:
-        "y screen actions" 1fr
-        "x screen start" 1fr / 136px minmax(0, 1fr) 92px;
-      column-gap: 12px;
-    }
-    #game[data-orientation="vertical"]:not(:fullscreen) {
-      /* 68px for A/B, 44px for Start, 108px for X and two 8px gaps. */
-      --game-min-height: 236px;
-      /* Allow one extra pixel for the canvas to align to whole-pixel edges. */
-      --screen-width: max(300px, calc(var(--game-height) * 144 / 224 + 1px));
-      grid-template:
-        ". screen actions"
-        "y screen start"
-        "y screen x" / minmax(136px, 1fr) minmax(0, var(--screen-width)) minmax(136px, 1fr);
-      align-items: end;
-    }
-    #game[data-orientation="vertical"]:not(:fullscreen) .y-pad { grid-area: y; justify-self: center; }
-    #game[data-orientation="vertical"]:not(:fullscreen) .x-pad { grid-area: x; justify-self: center; }
-    #game[data-orientation="vertical"]:not(:fullscreen) .action-buttons { justify-self: center; }
-    #game:not(:fullscreen) .start { align-self: start; }
-  }
-}
-
 @media (any-pointer: coarse) and (orientation: landscape) and (min-width: 560px) {
   .cartridge {
     grid-template-columns: minmax(0, 1fr) auto minmax(266px, 1.35fr);
@@ -689,20 +618,20 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   text-align: center;
   pointer-events: none;
 }
-#game:fullscreen .fullscreen-viewport {
+#game:is(:fullscreen, [data-touch]) .fullscreen-viewport {
   display: block;
   container: fullscreen-viewport / size;
   overflow: auto;
-  overscroll-behavior: contain;
 }
-#game:fullscreen .fullscreen-layout {
+#game:fullscreen .fullscreen-viewport { overscroll-behavior: contain; }
+#game:is(:fullscreen, [data-touch]) .fullscreen-layout {
   display: grid;
   height: 100%;
   grid-template: "screen" minmax(28px, 1fr) / minmax(0, 1fr);
   gap: 8px;
   align-items: center;
 }
-#game:fullscreen .screen-frame {
+#game:is(:fullscreen, [data-touch])[data-orientation] .screen-frame {
   /* A wrapped toolbar can leave less height than the controller grid. */
   max-height: 100cqh;
   align-self: stretch;
@@ -712,87 +641,98 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 }
 #game:fullscreen #touch-controls { display: none; }
 
-@media (any-pointer: coarse) {
-  #game:fullscreen #touch-controls { display: contents; }
-  #game:fullscreen .action-buttons,
-  #game:fullscreen .start { margin: 0; align-self: center; }
-  #game:fullscreen[data-orientation="horizontal"] .fullscreen-layout {
-    grid-template:
-      "screen screen" minmax(126px, 1fr)
-      "y      actions" 108px
-      "x      start" 108px / minmax(132px, 1fr) 92px;
-  }
-  #game:fullscreen[data-orientation="vertical"] .fullscreen-layout {
-    grid-template:
-      "screen actions" minmax(92px, 1fr)
-      "screen start" 44px
-      "pads   pads" auto / minmax(0, 1fr) 92px;
-  }
-  @container fullscreen-viewport (width < 236px) {
-    #game:fullscreen[data-orientation="horizontal"] .fullscreen-layout {
-      grid-template-columns: minmax(132px, 1fr) 88px;
-      column-gap: 0;
-    }
-    #game:fullscreen[data-orientation="horizontal"] .dpad,
-    #game:fullscreen[data-orientation="horizontal"] .action-buttons { column-gap: 0; }
-  }
+/* Touch play starts at the top of the page. Keep the rest of the page
+   in normal flow, including the cartridge chooser and detailed settings. */
+main:has(#game[data-touch]) {
+  max-width: none;
+  padding: 0 0 max(20px, env(safe-area-inset-bottom));
 }
-
-/* The fullscreen viewport is the safe rectangle. The two thumb columns use
-   the space left after fitting the picture, independently of menu content. */
-#game:fullscreen[data-landscape] {
+#player:has([data-touch]) {
+  grid-template: "game" "cartridge" "toolbar" "feedback" "storage" "brand" / minmax(0, 1fr);
+}
+#player:has([data-touch]) > :is(.toolbar, .brand), main:has([data-touch]) #debug-panel,
+#player:has([data-touch]) .cartridge-area > * {
+  margin-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+}
+#player:has([data-touch]) .cartridge-area > #cartridge-notice { width: auto; max-width: 360px; }
+#game[data-touch]:not(:fullscreen) #empty-state .desktop-hint,
+#game:not([data-touch]) .touch-hint, #game:fullscreen .touch-hint { display: none; }
+#player:has([data-touch]) .toolbar { margin-block: 16px 24px; }
+#game[data-touch][data-orientation] {
+  height: 100dvh;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
+  scroll-margin: 0;
+  align-items: stretch;
   gap: 0;
+  background: var(--screen);
 }
-#game:fullscreen[data-landscape] .fullscreen-management { display: none; }
-#game:fullscreen[data-landscape] .fullscreen-layout {
+@media (orientation: portrait) {
+  #game[data-touch][data-orientation="horizontal"]:not(:fullscreen) {
+    max-height: calc(100vw * 9 / 14 + 352px + env(safe-area-inset-top) + env(safe-area-inset-bottom));
+  }
+}
+#game[data-touch] .fullscreen-management { display: none; }
+#game[data-touch] #touch-controls { display: contents; }
+#game[data-touch] .fullscreen-layout {
   position: relative;
-  /* Preserve the targets even in windows smaller than the controller. */
   min-width: 288px;
   min-height: 190px;
   grid-template: "left screen right" 100% / var(--gutter) minmax(0, 1fr) var(--gutter);
   gap: 0;
 }
-[data-landscape] :is(.left-side, .right-side) {
+#game[data-touch] .portrait {
+  min-width: 192px;
+  min-height: 400px;
+  grid-template: "screen screen" minmax(0, 1fr) "left right" var(--rows) / 1fr 1fr;
+}
+[data-touch] :is(.left-side, .right-side) {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-self: center;
   justify-content: space-evenly;
   width: var(--side);
-  height: min(100%, 480px);
+  height: var(--rows);
   gap: 4px;
 }
-[data-landscape] .left-side { grid-area: left; }
-[data-landscape] .right-side { grid-area: right; }
-[data-landscape] :is(.left-side, .right-side) > * { flex: none; }
-[data-landscape] .side-tools,
-[data-landscape] .side-actions,
-[data-landscape] .side-settings:not(:empty) {
+[data-touch] .left-side { grid-area: left; }
+[data-touch] .right-side { grid-area: right; }
+[data-touch] :is(.left-side, .right-side) > * { flex: none; }
+[data-touch] .side-tools,
+[data-touch] .side-actions,
+[data-touch] .side-settings:not(:empty) {
   display: flex;
   gap: 4px;
   align-items: center;
 }
-[data-landscape] .side-settings {
+[data-touch] .side-settings {
   width: 100%;
   flex-wrap: wrap;
   justify-content: center;
 }
-[data-landscape] .state-controls { margin: 0; }
-[data-landscape] .left-side .state-controls { width: 100%; }
-[data-landscape] .left-side .state-controls button {
+[data-touch] .state-controls { margin: 0; }
+[data-touch] .left-side .state-controls { width: 100%; }
+[data-touch] .left-side .state-controls button {
   padding: 0;
   height: 44px;
   min-width: 44px;
   flex: 1;
   font-size: 13px;
 }
-[data-landscape] .left-side #sound { flex: none; }
-[data-landscape] #more { position: relative; min-width: 44px; padding: 0 3px; font-size: 12px; }
-[data-landscape] .side-settings #volume { flex: 1; width: 0; min-width: 44px; }
-[data-landscape] .side-settings #select-state {
+[data-touch] .right-side .sound-controls {
+  width: 100%;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+[data-touch] .side-tools:has(.sound-controls) { width: 100%; }
+[data-touch] .side-tools .sound-controls { flex: 1; min-width: 92px; }
+[data-touch] .right-side #volume { flex: 1; width: 0; min-width: 44px; }
+[data-touch] .right-side #volume-value { display: none; }
+[data-touch] #play-menu .sound-controls { flex: auto; }
+[data-touch] #more { position: relative; min-width: 44px; padding: 0 3px; font-size: 12px; }
+[data-touch] .side-settings #select-state {
   width: 100%;
   height: 44px;
   padding: 0 2px;
@@ -800,65 +740,75 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   font-size: 12px;
   justify-content: center;
 }
-[data-landscape] .side-settings #select-state:has(+ #sound:last-child) { flex: 1; }
-[data-landscape] #state-selection { white-space: normal; overflow-wrap: anywhere; }
-[data-landscape] .state-label,
-[data-landscape] .side-settings .state-code:not(:empty) + #state-selection { display: none; }
-[data-landscape] #select-state .state-code:not(:empty),
-[data-landscape] .state-choice .state-code,
-[data-landscape] .left-side:not(:has(#select-state)) #save-state .state-code {
+[data-touch] #state-selection { white-space: normal; overflow-wrap: anywhere; }
+[data-touch] .state-label,
+[data-touch] .side-settings .state-code:not(:empty) + #state-selection { display: none; }
+[data-touch] #select-state .state-code:not(:empty),
+[data-touch] .state-choice .state-code,
+[data-touch] .left-side:not(:has(#select-state)) #save-state .state-code {
   display: block;
   font: 600 13px/1.2 ui-monospace, monospace;
 }
-[data-landscape] .left-side:not(:has(#select-state)) #save-state .state-code {
+[data-touch] .left-side:not(:has(#select-state)) #save-state .state-code {
   font-size: 11px;
 }
-[data-landscape] #speed-controls {
+[data-touch] #speed-controls {
   display: grid;
   grid-template-columns: 44px 44px;
 }
-[data-landscape] #speed-multiplier { grid-area: 1 / 1 / 2 / 3; }
-[data-landscape] .inline-speed #speed-controls { grid-template-columns: 76px 44px 44px; }
-[data-landscape] .inline-speed #speed-multiplier { grid-column: 1; }
-[data-landscape] .side-actions { flex-direction: column; }
-[data-landscape] .alongside .side-actions { flex-direction: row-reverse; }
-#game[data-landscape] .action-buttons {
+[data-touch] #speed-controls #speed-multiplier { grid-area: 1 / 1 / 2 / 3; }
+[data-touch] .inline-speed #speed-controls { grid-template-columns: 76px 44px 44px; }
+[data-touch] .inline-speed #speed-controls #speed-multiplier { grid-column: 1; }
+[data-touch] .side-actions { flex-direction: column; gap: var(--clearance); }
+#game[data-touch] .start {
+  align-self: center;
+  margin: 0;
+  background: #303d40;
+  color: white;
+  border: 2px solid #9cadaa;
+  font-size: 12px;
+}
+#game[data-touch] .start.is-pressed { background: var(--accent); border-color: white; }
+#game[data-touch] .alongside .start { align-self: end; }
+[data-touch] .alongside .side-actions { max-width: 100%; flex-direction: row-reverse; }
+[data-touch] .stacked .side-actions { flex-direction: row; }
+#game[data-touch][data-orientation] .action-buttons {
+  margin: 0;
   grid-template-rows: var(--offset) 44px;
   row-gap: 0;
   align-items: start;
 }
-#game[data-landscape] .dpad {
+#game[data-touch][data-orientation] .dpad {
+  column-gap: 2px;
   width: 136px;
   grid-template-columns: repeat(3, 44px);
   grid-template-rows: 44px calc(var(--pad) - 88px) 44px;
 }
-#game[data-landscape] .narrow .dpad {
+#game[data-touch][data-orientation] .narrow .dpad {
   width: min(116px, 100%);
   grid-template-columns: 44px minmax(0, 1fr) 44px;
   justify-items: center;
 }
-#game[data-landscape] .below .screen-frame { margin-bottom: 96px; }
-#game[data-landscape] .below .dpad { align-self: start; }
-#game[data-landscape] .below .x-pad { align-self: end; }
-#game[data-landscape] .stacked.fullscreen-layout {
+#game[data-touch] .below .screen-frame { margin-bottom: 96px; }
+#game[data-touch] .below .dpad { align-self: start; }
+#game[data-touch] .below .x-pad { align-self: end; }
+#game[data-touch] .stacked.fullscreen-layout {
   grid-template: "left screen" minmax(0, 1fr) "left right" 100px / var(--gutter) minmax(0, 1fr);
 }
-[data-landscape] .stacked .right-side {
+[data-touch] .stacked .right-side {
   width: min(100%, 204px);
+  height: 100%;
   justify-self: end;
-  display: grid;
-  grid-template: auto auto / auto auto;
-  gap: 4px;
-  place-content: center;
-  justify-items: center;
 }
-[data-landscape] .stacked .side-actions { grid-column: span 2; }
-#game[data-landscape][data-orientation="vertical"] .dpad { margin-top: auto; }
-#game[data-landscape][data-orientation="vertical"] :is(.left-side, .right-side) {
+#game[data-touch][data-orientation="vertical"] .dpad { margin-top: auto; }
+#game[data-touch][data-orientation="vertical"] .x-pad {
+  margin-top: var(--pad-gap);
+}
+#game[data-touch][data-orientation="vertical"] :is(.left-side, .right-side) {
   justify-content: start;
 }
-#game[data-landscape][data-orientation="vertical"] #speed-controls { margin-top: auto; }
-#game[data-landscape] .start { margin: 0; }
+#game[data-touch][data-orientation="vertical"] .right-side > #speed-controls,
+#game[data-touch][data-orientation="vertical"] .side-tools:has(#speed-controls) { margin-top: auto; }
 #play-menu {
   width: min(360px, calc(100% - 2 * max(12px, env(safe-area-inset-left), env(safe-area-inset-right))));
   overscroll-behavior: contain;
@@ -883,7 +833,8 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 #play-menu .feedback { border: 0; margin-top: 0; padding: 0; }
 #play-menu .state-controls { flex-basis: auto; }
 #play-menu #state-status { margin-block: 8px; }
-.fullscreen-layout > #state-status {
+.fullscreen-layout > #fullscreen-status:empty { display: none; }
+.fullscreen-layout > #fullscreen-status, .fullscreen-layout > #state-status {
   position: absolute;
   top: 4px;
   justify-self: center;
@@ -895,7 +846,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   background: #121719eb;
   z-index: 1;
 }
-[data-landscape]:has(#state-status[data-error], .feedback p:not(:empty, .visually-hidden)) #more::after {
+#player:has(#state-status[data-error], .feedback p:not(:empty, .visually-hidden), #cartridge-notice:not([hidden])) #more::after {
   content: "!" / "";
   position: absolute;
   top: 0;
@@ -906,7 +857,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   background: #9d2d29;
   color: white;
 }
-.fullscreen-layout > #state-status[data-error] { animation: fade-status 3s forwards; }
+.fullscreen-layout > #fullscreen-status, .fullscreen-layout > #state-status[data-error] { animation: fade-status 3s forwards; }
 @keyframes fade-status {
   90% { opacity: 1; }
   100% { opacity: 0; }

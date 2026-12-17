@@ -1,8 +1,10 @@
-// Touch fullscreen shares the windowed controls, including the native range,
-// select and state picker. Only move them when the available space changes.
-export function landscapeControls(game: HTMLElement, clearKeys: () => void) {
+// The viewport is the safe content box in both page and fullscreen play.
+// Keep the native controls (and their listeners, selection and disabled state)
+// when moving between the desktop toolbar, thumb columns and More.
+export function touchControls(game: HTMLElement, clearKeys: () => void) {
   const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
-  const landscape = matchMedia("(any-pointer: coarse) and (orientation: landscape)");
+  const touch = matchMedia("(any-pointer: coarse)");
+  const upright = matchMedia("(orientation: portrait)");
   const viewport = find(".fullscreen-viewport");
   const layout = find(".fullscreen-layout");
   const left = find(".left-side");
@@ -15,6 +17,8 @@ export function landscapeControls(game: HTMLElement, clearKeys: () => void) {
   const status = find("#state-status");
   const canvas = find("#screen");
   const pause = find("#pause");
+  const feedback = find(".feedback");
+  const warning = find("#cartridge-notice");
   const x = find(".x-pad");
   const y = find(".y-pad");
   const start = find(".start");
@@ -23,136 +27,182 @@ export function landscapeControls(game: HTMLElement, clearKeys: () => void) {
   const multiplier = find("#speed-multiplier");
   const states = find(".state-controls");
   const target = find("#select-state");
-  const mute = find("#sound");
-  const volume = find("#volume");
+  const audio = find(".sound-controls");
+  const exit = find("#exit-fullscreen");
   const homes = new Map<HTMLElement, Comment>();
   let previous = "";
 
-  function move(control: HTMLElement, parent: HTMLElement, before: HTMLElement | null = null) {
+  function move(control: HTMLElement, parent: HTMLElement, before: Element | null = null) {
     const home = document.createComment("");
     control.before(home);
     homes.set(control, home);
     parent.insertBefore(control, before);
   }
 
+  function restore(control: HTMLElement) {
+    homes.get(control)?.replaceWith(control);
+    homes.delete(control);
+  }
+
   more.addEventListener("click", () => {
     clearKeys();
     more.focus({ preventScroll: true });
     overflow.before(status);
+    move(pause, overflow, overflow.firstElementChild);
+    move(feedback, menu);
+    move(warning, menu);
     menu.showModal();
   });
-  find("#menu-close").addEventListener("click", () => menu.close());
   menu.addEventListener("close", () => {
-    if (!menu.open && previous) layout.append(status);
+    if (menu.open || !homes.has(pause)) return;
+    restore(pause);
+    restore(feedback);
+    restore(warning);
+    layout.append(status);
   });
+  find("#menu-close").addEventListener("click", () => menu.close());
 
   function reset() {
-    if (!previous) return;
-    previous = "";
     menu.close();
-    for (const [control, home] of homes) home.replaceWith(control);
-    homes.clear();
-    game.removeAttribute("data-landscape");
+    for (const control of homes.keys()) restore(control);
   }
 
   function update(active: boolean, vertical: boolean) {
-    if (!active || !landscape.matches) {
-      if (previous) {
+    game.toggleAttribute("data-touch", touch.matches);
+    if (!touch.matches) {
+      const key = active ? "fullscreen" : "desktop";
+      if (previous !== key) {
         reset();
-        if (active && !document.querySelector("dialog[open]")) canvas.focus({ preventScroll: true });
+        previous = key;
+        if (active) {
+          const management = find(".fullscreen-management");
+          move(states, management, exit);
+          move(speed, management, exit);
+          move(status, management);
+        }
       }
       return false;
     }
-    game.toggleAttribute("data-landscape", true);
-    const w = Math.max(288, viewport.clientWidth);
-    const h = Math.max(190, viewport.clientHeight);
-    const key = [w, h, vertical].join("/");
+    const portrait = upright.matches;
+    const w = Math.max(portrait ? 192 : 288, viewport.clientWidth);
+    const h = Math.max(portrait ? 400 : 190, viewport.clientHeight);
+    const key = [w, h, portrait, vertical, active].join("/");
     if (key === previous) return true;
     const refocus = game.contains(document.activeElement);
-    reset();
     previous = key;
-    game.toggleAttribute("data-landscape", true);
+    clearKeys();
+    reset();
 
-    // A keypad can use three 44px rows with overlapping columns, or three
-    // separate columns with overlapping rows. Prefer the narrower footprint
-    // whenever both pads fit. The picture alone gets the remaining space.
-    const minPadHeight = 3 * 44;
-    const pairHeight = Math.floor((h - 4) / 2); // one gap between the pads
-    // Vertical titles need space for two control rows above each pad.
-    const canNarrow = (vertical ? h - 97 : pairHeight) >= minPadHeight;
+    // A narrow keypad needs three 44px rows. A wider pad can offset
+    // the middle row into its own columns. Keep the #170 whole-edge fits,
+    // including the short-window fallback with controls below the picture.
+    const canNarrow = vertical ? h >= 132 + 97 : h >= 2 * 132 + 4;
     const minimum = canNarrow ? 96 : 140;
     const step = vertical ? 9 : 14;
     const units = Math.floor(Math.min((w - 2 * minimum) / step, h / (vertical ? 14 : 9)));
-    // Compare whole-edge fits. Stacking the right controls below the image
-    // costs 100px of height but only needs one keypad gutter. Prefer a
-    // centered picture on ties and give spare width back to the keypads.
-    const below = vertical && !canNarrow && Math.floor((h - 96) / 14) > units;
+    const below = !portrait && vertical && !canNarrow && Math.floor((h - 96) / 14) > units;
     const stackedUnits = Math.floor(Math.min((w - minimum) / 14, (h - 100) / 9));
-    const stacked = !vertical && stackedUnits > units;
-    const gutter = stacked ? Math.min(140, w - stackedUnits * step)
+    const stacked = !portrait && !vertical && stackedUnits > units;
+    const gutter = portrait ? Math.floor(w / 2)
+      : stacked ? Math.min(140, w - stackedUnits * step)
       : below ? 96 : Math.floor((w - units * step) / 2);
-    const narrow = !below && gutter < 140;
-    const widePad = Math.min(108, vertical ? h - 98 : pairHeight);
-    // A pair of 134px pads also leaves one quick-action row at 320px.
-    const narrowPad = vertical ? Math.min(136, h - 97) : Math.min(134, pairHeight);
-    const pad = below ? 92 : narrow ? narrowPad : widePad;
-    layout.classList.toggle("below", below);
     const side = Math.min(gutter - 4, 204);
+    const narrow = !below && side < 136;
+    // Leave the whole-width horizontal picture above the controls when
+    // possible. With one pad per hand, reserve up to 27 vertical picture
+    // steps (378px) before expanding the controller beyond its compact fit.
+    let height = Math.min(h, 480);
+    if (portrait) {
+      const picture = vertical ? 27 * 14 : Math.floor(w / 14) * 9;
+      const compact = vertical && side >= 148 ? 260 : 304;
+      height = Math.max(compact, Math.min(352, h - picture));
+    }
+    // Recover up to 12px per wide pad to keep a complete save row.
+    const pairHeight = Math.floor((height - 4) / 2);
+    const saveRows = height >= 292 ? 2 : height >= 244 ? 1 : 0;
+    const pad = below ? 92 : narrow ? Math.min(134, vertical ? height - 97 : pairHeight)
+      : vertical ? Math.min(height - 98, height < 272 ? 96 : 108)
+      : Math.min(108, pairHeight - saveRows * 24);
+    layout.classList.toggle("portrait", portrait);
+    layout.classList.toggle("below", below);
     layout.classList.toggle("stacked", stacked);
+    layout.classList.toggle("narrow", narrow);
     layout.style.setProperty("--gutter", `${gutter}px`);
     layout.style.setProperty("--side", `${side}px`);
     layout.style.setProperty("--pad", `${pad}px`);
-    layout.classList.toggle("narrow", narrow);
-    layout.classList.toggle("inline-speed", side >= 172);
+    layout.style.setProperty("--rows", `${height}px`);
     if (vertical) move(x, right);
-
-    move(pause, overflow);
-    move(find(".feedback"), menu);
     move(status, layout);
-    move(find("#exit-fullscreen"), stacked && w - gutter < 188 ? overflow : tools);
+    if (!active) move(find("#fullscreen-status"), layout);
 
-    // Count a 4px gap after each group. Keep both holds together on the
-    // right, beside the multiplier when there's room for a single row.
-    let available = h - (vertical ? pad + 4 : 0);
-    let spare = h - (vertical ? pad + 4 : 2 * pad + 8);
-    const alongside = stacked || side >= 148;
+    // Budget the actual hit boxes first. Keep START below A/B, or inside
+    // the right column beside A/B and clear of X on wide vertical layouts.
+    // Each tool row takes 44px plus a 4px gap.
+    const width = stacked ? Math.min(204, w - gutter) : side;
+    const available = stacked ? 100 : height - (vertical ? pad + 4 : 0);
+    let spare = height - (vertical ? pad + 4 : 2 * pad + 8);
+    // Three targets plus the A/B gap take 136px, leaving at least 12px
+    // beside START. Prefer the lower row in horizontal games when it fits.
+    const alongside = stacked || ((vertical || height < 205) && width >= 148);
+    // At least one hold row and a slightly staggered pair of face buttons.
+    const free = available - 48 - 45;
+    // X follows the actions with a 4px flex gap. When START sits between
+    // the two groups, split the remaining clearance across both edges.
+    const between = Math.floor((free - 44 + 4) / 2);
+    const separate = vertical && !alongside && between < 12;
+    let clearance = 20;
+    if (alongside) clearance = Math.min(20, width - 136, vertical ? free + 4 : 20);
+    else if (vertical) clearance = separate ? 0 : Math.min(20, between);
+    else clearance = Math.min(20, free - 44 - 48); // START and More/fullscreen
+    const startRow = alongside || separate ? 0 : 44 + clearance;
+    const padGap = vertical && !separate ? clearance - 4 : 0;
+    const room = available - startRow - padGap - 44;
+    // More/fullscreen, audio, holds and (only on narrow sides) multiplier.
+    // Leave any unused rows to the diagonal A/B arrangement.
+    const inlineMultiplier = width >= 172;
+    const toolRows = Math.min(inlineMultiplier ? 3 : 4, Math.floor((room - 1) / 48));
+    const offset = Math.min(24, room - toolRows * 48);
+    let extra = toolRows - 1; // always reserve both hold buttons
     layout.classList.toggle("alongside", alongside);
-    const startRow = alongside ? 0 : 48;
-    const short = stacked || available < 68 + startRow + 48 + (vertical ? 0 : 48);
-    // Keep A higher than B even at the minimum usable height.
-    const offset = short ? Math.max(1, Math.min(4, h - 188, available - 92)) : 24;
+    layout.style.setProperty("--clearance", `${clearance}px`);
+    layout.style.setProperty("--pad-gap", `${padGap}px`);
     layout.style.setProperty("--offset", `${offset}px`);
-    available -= 44 + offset + startRow + 48;
-    if (available < 0 && !alongside) {
-      move(start, left, y);
-      available += 48;
+    if (separate) {
+      // Two narrow pads and less than three rows above X. Isolate
+      // START at the opposite end of the left column from Y.
+      move(start, left, settings);
       spare -= 48;
     }
-    if (vertical && available < 48) {
-      move(tools, left, settings);
-      spare -= 48;
-    } else {
-      move(tools, right, actions);
-      available -= 48;
+    // Four 44px buttons plus three gaps fit in 188px. If only one
+    // right-hand row fits, keep the two holds there unconditionally.
+    const combined = stacked || (extra === 0 && width >= 188);
+    const toolsLeft = !combined && extra === 0;
+    move(tools, toolsLeft ? left : right, toolsLeft ? settings : actions);
+    move(active ? exit : find("#fullscreen"), combined && width < 188 ? overflow : tools);
+    if (toolsLeft) spare -= 48;
+    else if (!combined) extra--;
+    move(speed, combined ? tools : right, combined ? null : actions);
+    const inline = !combined && inlineMultiplier;
+    layout.classList.toggle("inline-speed", inline);
+    if (!inline) {
+      if (extra) extra--;
+      else move(multiplier, overflow);
     }
-    move(speed, right, actions);
-    if (stacked || (side < 172 && available < 48)) move(multiplier, overflow);
 
-    // Save and Load stay paired. Use the next row for the destination,
-    // sharing it with mute before collapsing the range into More.
+    // Mute can share the More/fullscreen row even when the slider cannot.
+    if (extra) move(audio, right, speed);
+    else if (!combined && !toolsLeft && width >= 188) move(audio, tools, more);
+    else if (!combined && !toolsLeft && width >= 140) {
+      move(find("#sound"), tools, more);
+      move(audio, overflow);
+    } else move(audio, overflow);
+
     const quick = spare >= 44;
-    const picker = spare >= 92;
-    const slider = spare >= 140;
-    const audio = slider || (picker && side >= 112) || (quick && side >= 140);
-    move(target, picker ? settings : overflow);
+    move(target, spare >= 92 ? settings : overflow);
     move(states, quick ? left : overflow, quick ? y : null);
-    move(mute, audio ? (picker ? settings : states) : overflow);
-    move(find('label[for="volume"]'), slider ? settings : overflow);
-    move(volume, slider ? settings : overflow);
-    if (!slider) move(find("#volume-value"), overflow);
     if (refocus && !document.querySelector("dialog[open]")) canvas.focus({ preventScroll: true });
     return true;
   }
 
-  return { menu, update, reset, landscape };
+  return { menu, update, touch };
 }

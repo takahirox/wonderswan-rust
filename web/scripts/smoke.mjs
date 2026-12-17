@@ -138,7 +138,7 @@ async function screenshot(name, fullPage = true) {
 }
 function waitForFullscreenExit() {
   return page.waitForFunction(() => !document.fullscreenElement
-    && !document.querySelector('#controls').inert && document.activeElement.id === 'fullscreen');
+    && !document.querySelector('#controls').inert && document.activeElement.id === (document.querySelector('#fullscreen').closest('dialog') ? 'more' : 'fullscreen'));
 }
 async function checkIconButton(name) {
   const button = page.getByRole('button', { name, exact:true });
@@ -159,7 +159,7 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       left: parseFloat(padding.paddingLeft), right: innerWidth - parseFloat(padding.paddingRight),
       top: parseFloat(padding.paddingTop), bottom: innerHeight - parseFloat(padding.paddingBottom),
     };
-    const sides = game.hasAttribute('data-landscape');
+    const sides = game.hasAttribute('data-touch');
     const management = [...document.querySelectorAll(sides
       ? '.fullscreen-layout :is(button:not([data-button]), select, input)'
       : '.fullscreen-management :is(button, select)')].map(control => {
@@ -172,26 +172,21 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       management, viewport:[innerWidth,innerHeight],
       fullscreenOverflow:[viewport, game].map(element =>
         [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]),
-      game:rect('#game'), player:rect('#player'), toolbar:rect('#controls'), cartridge:rect('.cartridge'),
-      pause:rect('#pause'), reset:rect('#reset'),
+      game:rect('#game'), toolbar:rect('#controls'), cartridge:rect('.cartridge'),
       toolbarTargets:[rect('#sound'), rect('#fullscreen'), rect('#hold-rewind'), rect('#hold-speed'), rect('#speed-multiplier')],
       fullscreen:document.fullscreenElement?.id,
       xPad:rect('.x-pad'), yPad:rect('.y-pad'),
       touch:[...document.querySelectorAll('#touch-controls [data-button]')].map(button => {
         const box = button.getBoundingClientRect();
         const center = box.top + box.height/2;
-        const visible = document.fullscreenElement
-          ? center >= viewport.getBoundingClientRect().top && center < safe.bottom
-          : center >= 0 && center < innerHeight;
         return {mask:Number(button.dataset.button), ...box.toJSON(),
-          hit: visible
-            ? document.elementFromPoint(box.left + box.width/2, center) === button : null};
+          hit: document.elementFromPoint(box.left + box.width/2, center) === button};
       }),
       overflow:document.documentElement.scrollWidth > innerWidth,
       backing:[canvas.width,canvas.height], pixels:getComputedStyle(canvas).imageRendering,
     };
   });
-  const { image, frame, effect, safe, game, player, toolbar, cartridge, pause, reset, touch, xPad, yPad } = layout;
+  const { image, frame, effect, safe, game, toolbar, cartridge, touch, xPad, yPad } = layout;
   const overlaps = (a,b) => a.top < b.bottom && a.bottom > b.top && a.left < b.right && a.right > b.left;
   const withinSafeArea = box => box.left >= safe.left && box.right <= safe.right
     && box.top >= safe.top && box.bottom <= safe.bottom;
@@ -205,17 +200,24 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
   assert.ok(Math.abs(image.left + image.right - frame.left - frame.right) <= 3, 'picture is horizontally centered');
   assert.ok(Math.abs(image.top + image.bottom - frame.top - frame.bottom) <= 3, 'picture is vertically centered');
   if (effect.width) assert.deepEqual(effect, image, 'shader covers the same image bounds');
-  const sides = fullscreen && kind === 'landscape';
+  const sides = kind !== 'desktop';
   assert.equal(layout.sides, sides);
-  if (fullscreen) {
-    if (insets) {
-      const [width, height] = layout.viewport;
-      const min = sides ? 0 : 8;
-      assert.deepEqual([safe.left,safe.top,safe.right,safe.bottom],
-        [Math.max(min,insets.left),Math.max(min,insets.top),width - Math.max(min,insets.right),height - Math.max(min,insets.bottom)],
-        'fullscreen keeps the simulated safe area');
+  if (insets) {
+    const [width, height] = layout.viewport;
+    assert.deepEqual([safe.left,safe.top,safe.right,safe.bottom],
+      [insets.left,insets.top,width - insets.right,height - insets.bottom], 'game keeps the simulated safe area');
+  }
+  if (fullscreen || sides) {
+    assert.ok(withinSafeArea(image), 'picture fits inside the safe area');
+    assert.deepEqual(layout.fullscreenOverflow, [[0,0],[0,0]], 'game and controls fit without scrolling');
+    for (const [index, target] of layout.management.entries()) {
+      assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44,
+        `${target.id} has a reachable 44×44 hit target at ${layout.viewport} (${target.x},${target.y})`);
+      assert.ok((sides ? !overlaps(target, image) : target.bottom < frame.top) && touch.every(button => !overlaps(target, button)));
+      assert.ok(layout.management.slice(index + 1).every(other => !overlaps(target, other)), target.id);
     }
-    assert.ok(withinSafeArea(image), 'picture fits inside the fullscreen safe area');
+  }
+  if (fullscreen) {
     assert.equal(await page.locator('#player > :not(#game):not([inert]), #debug-panel:not([inert])').count(), 0);
     // Use Chromium's accessibility tree to verify native inert semantics.
     const session = await page.context().newCDPSession(page);
@@ -225,43 +227,20 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     const buttons = exposed.filter(node => node.role?.value === 'button').map(node => node.name.value);
     if (sides) {
       assert.ok(buttons.includes('More'));
-      for (const id of ['hold-rewind','hold-speed']) {
-        const hold = layout.management.find(target => target.id === id);
-        assert.ok(layout.stacked ? hold.top >= image.bottom : hold.left >= image.right);
-      }
-      for (const target of layout.management.filter(t => ['save-state','load-state','select-state','sound','volume'].includes(t.id))) {
-        assert.ok(target.right <= image.left, target.id);
-      }
-      assert.ok([image.x,image.y,image.width,image.height].every(Number.isInteger));
-      if (!layout.stacked) {
-        assert.ok(Math.abs(image.left + image.right - safe.left - safe.right) <= 1);
-        if (!layout.below) assert.ok(Math.abs(image.top + image.bottom - safe.top - safe.bottom) <= 1);
-      }
+      for (const name of ['Hold to rewind', 'Hold to change speed', 'Start (Enter)']) assert.ok(buttons.includes(name));
     } else {
-      assert.equal(buttons.length, kind === 'desktop' ? 6 : 17);
+      assert.equal(buttons.length, 6);
       assert.ok(buttons.some(name => name.startsWith('Save state ')));
       for (const name of ['Save', 'Load', 'Hold to rewind', 'Hold to change speed', 'Exit fullscreen']) assert.ok(buttons.includes(name), name);
       assert.deepEqual(exposed.filter(node => node.role?.value === 'combobox').map(node => node.name.value), ['Hold speed multiplier']);
       assert.equal(exposed.some(node => ['heading','link','slider'].includes(node.role?.value)), false);
       assert.equal(layout.management.length, 7);
     }
-    for (const [index, target] of layout.management.entries()) {
-      assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44,
-        `${target.id} has a reachable 44×44 fullscreen hit target`);
-      assert.ok((sides ? !overlaps(target, image) : target.bottom < frame.top) && touch.every(button => !overlaps(target, button)));
-      assert.ok(layout.management.slice(index + 1).every(other => !overlaps(target, other)));
-    }
     if (kind === 'desktop') assert.ok(touch.every(target => target.width === 0));
-  } else {
+  } else if (!sides) {
     assert.ok(toolbar.bottom <= game.top, 'toolbar precedes gameplay');
     assert.ok(layout.toolbarTargets.every(({width,height}) => width >= 44 && height >= 44),
       'Mute, Fullscreen and speed controls have 44×44 hit targets');
-    if (insets) {
-      const [width] = layout.viewport;
-      assert.deepEqual([player.left, player.right], [insets.left, width - insets.right],
-        'windowed player uses the simulated side insets');
-      assert.ok(frame.left >= player.left && frame.right <= player.right, 'screen fits the windowed safe width');
-    }
   }
   if (kind === 'desktop' && !fullscreen) {
     assert.ok(frame.right < cartridge.left && cartridge.top === frame.top, 'slot sits beside the screen');
@@ -273,17 +252,8 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     const a = button(4), b = button(8), start = button(2);
     for (const [index,target] of touch.entries()) {
       assert.ok(target.width >= 44 && target.height >= 44, `button ${target.mask} has a practical touch target`);
-      if (target.hit !== null) assert.ok(target.hit, `button ${target.mask} receives hits at its center`);
-      if (fullscreen) {
-        assert.ok(target.left >= safe.left && target.right <= safe.right,
-          `button ${target.mask} fits the fullscreen safe width`);
-        assert.ok(withinSafeArea(target), `button ${target.mask} fits the fullscreen safe area`);
-      } else {
-        const [left,right] = insets ? [player.left,player.right] : [0,layout.viewport[0]];
-        assert.ok(target.left >= left && target.right <= right, `button ${target.mask} fits the windowed safe width`);
-        assert.ok(target.top >= Math.max(pause.bottom,reset.bottom) + 24,
-          `button ${target.mask} is separated from Pause and Reset`);
-      }
+      assert.ok(target.hit, `button ${target.mask} receives hits at its center`);
+      assert.ok(withinSafeArea(target), `button ${target.mask} fits the safe area`);
       assert.ok(!overlaps(target,frame), `button ${target.mask} clears the screen`);
       assert.ok(touch.slice(index+1).every(other => !overlaps(target,other)), `button ${target.mask} clears other targets`);
     }
@@ -294,44 +264,43 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       assert.ok(left.left < up.left && up.left === down.left && down.left < right.left);
     }
     assert.ok(a.top < b.top, 'A is above B');
+    const middle = (safe.left + safe.right) / 2;
+    const gap = Math.min(...touch.filter(t => t !== start).map(t => Math.hypot(
+      Math.max(0, t.left - start.right, start.left - t.right),
+      Math.max(0, t.top - start.bottom, start.top - t.bottom))));
+    const cramped = safe.bottom - safe.top < 230 || safe.right - safe.left < 330;
+    assert.ok(gap >= (cramped ? 12 : 20), `START clearance ${gap}px at ${layout.viewport} ${orientation}`);
+    const onRight = t => (layout.stacked ? t.left + t.width / 2 : t.left) >= middle;
+    assert.ok(yPad.right <= middle && onRight(a) && onRight(b), `${orientation} controls at ${layout.viewport}`);
+    if (!cramped || layout.stacked) assert.ok(start.left >= middle);
     if (orientation === 'horizontal') {
       assert.ok(yPad.bottom < xPad.top && yPad.left === xPad.left && a.left > b.left);
-      // The tight columns can share an edge when their gaps have closed.
-      const flushColumns = fullscreen ? safe.right - safe.left < 236 : player.width === 220;
-      const clearsPad = left => xPad.right < left || (flushColumns && xPad.right === left);
-      if (!fullscreen && player.width < 220) {
-        assert.ok(a.top >= xPad.bottom && start.top >= xPad.bottom, 'actions and Start stack below the pads');
-      } else assert.ok(clearsPad(b.left), 'the action column clears the pad');
-      if (sides && layout.stacked) {
-        assert.ok(xPad.right <= image.left && image.bottom <= a.top && image.bottom <= start.top);
-      } else if (kind === 'landscape') {
-        assert.ok(xPad.right < frame.left && frame.right < b.left && frame.right < start.left);
-      } else if (kind === 'compact-landscape') {
-        assert.ok(clearsPad(frame.left) && frame.bottom <= a.top && frame.bottom <= start.top);
-      } else {
-        assert.ok(touch.every(target => target.top >= frame.bottom), 'horizontal controller follows the screen');
-      }
+      if (layout.stacked) assert.ok(xPad.right <= image.left && image.bottom <= a.top && image.bottom <= start.top);
     } else {
-      assert.ok(yPad.right < xPad.left);
-      assert.ok(yPad.top === xPad.top && a.left < b.left);
-      assert.ok(frame.right <= a.left && b.bottom <= yPad.top && start.bottom <= xPad.top);
-      if (!sides) assert.ok(frame.right <= start.left);
-      if (kind !== 'landscape') assert.ok(frame.bottom <= yPad.top, 'vertical keypads are below the screen');
+      assert.ok(xPad.left >= middle && yPad.top === xPad.top && a.left < b.left);
+      assert.ok(b.bottom <= xPad.top);
     }
+    const controls = layout.management;
+    for (const id of ['hold-rewind','hold-speed','more']) assert.ok(controls.some(t => t.id === id), id);
+    if (!cramped) assert.ok(controls.some(t => t.id === (fullscreen ? 'exit-fullscreen' : 'fullscreen')));
+    for (const t of controls) {
+      if (['save-state','load-state','select-state'].includes(t.id)) assert.ok(t.right <= middle, t.id);
+      else if (!cramped || ['hold-rewind','hold-speed','sound','volume'].includes(t.id)) assert.ok(onRight(t), t.id);
+    }
+    assert.ok([image.x,image.y,image.width,image.height].every(Number.isInteger));
+    if (kind === 'portrait') {
+      assert.ok(touch.concat(controls).every(t => t.top >= image.bottom), 'picture above controller');
+    } else if (!layout.stacked) {
+      assert.ok(Math.abs(image.left + image.right - safe.left - safe.right) <= 1);
+      if (!layout.below) assert.ok(Math.abs(image.top + image.bottom - safe.top - safe.bottom) <= 1);
+    }
+    if (!fullscreen) assert.ok(toolbar.top >= game.bottom);
   }
-  if (fullscreen) {
-    assert.deepEqual(layout.fullscreenOverflow, [[0,0],[0,0]], 'fullscreen fits at the tested size');
-  }
-  const management = ['#model','#pause','#reset','#load-rom','#fullscreen','#settings','#sound','#volume','#display-effect',
-    '#hold-rewind','#hold-speed','#speed-multiplier'];
+  const management = ['#model','#pause','#reset','#load-rom','#settings','#display-effect'];
   for (const selector of fullscreen ? [] : management) {
     const box = await page.locator(selector).boundingBox();
-    const viewport = page.viewportSize();
-    assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width, `${selector} fits viewport`);
-    assert.ok(box.height >= 44, `${selector} has practical touch target`);
-    if (kind === 'landscape' && !['#model','#load-rom'].includes(selector)) {
-      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, `${selector} (${JSON.stringify(box)}) fits the first landscape viewport`);
-    }
+    assert.ok(box && box.x >= 0 && box.x + box.width <= layout.viewport[0], `${selector} fits viewport`);
+    assert.ok(box.width >= 44 && box.height >= 44, `${selector} has practical touch target`);
   }
   return frame;
 }
@@ -383,8 +352,8 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(812,375,[546,351],44,0);
   await resize(812,375,[546,351],0,44);
   await resize(844,390,[602,387]);
-  assert.ok(await page.locator('.left-side #sound').isVisible());
-  assert.equal(await page.locator('#volume').isVisible(),false);
+  assert.ok(await page.locator('.right-side #sound').isVisible());
+  assert.ok(await page.locator('.right-side #volume').isVisible());
 
   const wide = await resize(932,430,[658,423]);
   for (const id of ['save-state','load-state','select-state','sound','volume','exit-fullscreen','speed-multiplier']) {
@@ -414,10 +383,10 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(667,375,[462,297]);
   assert.equal(await targetCode('#select-state'),first);
   await chooseTarget(second);
-  await resize(834,390,[602,387]); // Narrowest picker sharing its row with mute.
+  await resize(834,390,[602,387]);
   assert.equal(await targetCode('#select-state'),second);
 
-  const compact = await resize(640,250,[350,225]);
+  const compact = await resize(532,226,[252,162]);
   assert.equal(await page.locator('#save-state').isVisible(),false);
   await tap('more');
   assert.equal(await focus(),'menu-close');
@@ -1122,7 +1091,7 @@ try {
     await checkLayout({ kind:'portrait', fullscreen:true });
     assert.equal(await speed.getAttribute('aria-pressed'), 'false');
     await page.keyboard.up('f');
-    assert.equal(await page.locator('.fullscreen-management #speed-multiplier').inputValue(), '3');
+    assert.equal(await page.locator('.right-side #speed-multiplier').inputValue(), '3');
     const session = await mobile.newCDPSession(page);
     const point = async (selector, id) => {
       const box = await page.locator(selector).boundingBox();
@@ -1157,7 +1126,7 @@ try {
     await checkIconButton('Exit fullscreen');
     await page.getByRole('button', { name:'Exit fullscreen', exact:true }).tap();
     await waitForFullscreenExit();
-    assert.equal(await page.locator('#controls #speed-multiplier').inputValue(), '3');
+    assert.equal(await page.locator('.right-side #speed-multiplier').inputValue(), '3');
 
     for (const [trigger, dialog, close] of [
       ['settings', 'help', 'help-close'],
@@ -1268,6 +1237,7 @@ try {
   const closeBox = await page.locator('#help-close').boundingBox();
   assert.ok(closeBox.y >= 0 && closeBox.y + closeBox.height <= 812, 'dialog close stays visible when scrolled');
   await closeHelp(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await checkLayout({ kind:'portrait' });
   await screenshot('mobile-debug');
   await page.locator('#debug-close').tap();
@@ -1348,7 +1318,7 @@ try {
 
     const screenBox = await screen.boundingBox();
     const toolbar = await page.locator('#controls').boundingBox();
-    assert.ok(screenBox && toolbar && toolbar.y + toolbar.height + 24 <= screenBox.y,
+    assert.ok(screenBox && toolbar && toolbar.y >= screenBox.y + screenBox.height,
       '680×340 portrait cartridge leaves the toolbar clear');
     const mute = page.locator('#sound');
     const wasMuted = await mute.getAttribute('aria-pressed');
@@ -1414,14 +1384,58 @@ try {
   await expectInput();
   assert.equal(await page.locator('.is-pressed').count(),0);
   await load(rom, 'tap');
-  await checkInViewport('#controls');
+  await checkInViewport('#speed-controls');
   await checkGameplayInViewport();
+  const windowed = await page.locator('#screen').boundingBox();
   await checkLayout({ kind:'landscape' });
+  // Touch the edges facing START, then combine A+B and release one finger.
+  const contact = async (selector, id, edge = false) => {
+    const box = await page.locator(selector).boundingBox();
+    return {id, x:box.x + box.width / 2, y:box.y + (edge ? box.height - 2 : box.height / 2)};
+  };
+  const dispatch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type,touchPoints});
+  const a = await contact('[data-button="4"]',1,true);
+  const b = await contact('[data-button="8"]',2,true);
+  await dispatch('touchStart',a,b);
+  await expectInput(0,0,12);
+  await dispatch('touchEnd',a);
+  await expectInput(0,0,8);
+  await dispatch('touchCancel');
+  await expectInput();
+  await dispatch('touchStart', {...b,y:b.y+8});
+  await inputFrames();
+  // Chromium may adjust a near miss back onto B. It must never reach START.
+  assert.equal(await page.locator('.start.is-pressed').count(),0);
+  await dispatch('touchEnd');
+  await expectInput();
+  await touch(2,'touchStart');
+  await expectInput(0,0,2);
+  await touch(2,'touchEnd');
+  await expectInput();
+
+  const speed = page.locator('#hold-speed');
+  await dispatch('touchStart',await contact('[data-button="64"]',1,true),await contact('#hold-speed',2));
+  await expectInput(0,4);
+  assert.equal(await speed.getAttribute('aria-pressed'),'true');
+  for (const [width,height,w,h,volume] of [
+    [844,302,462,297,true], [568,240,280,180,false], [640,360,448,288,true],
+    [360,640,350,225,true], [390,844,378,243,true], [844,390,602,387,true], [812,375,574,369,true],
+  ]) {
+    await page.setViewportSize({width,height});
+    await checkLayout({kind:width > height ? 'landscape' : 'portrait'});
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height],[w,h],`windowed ${width}×${height}`);
+    assert.equal(await page.locator('.right-side #volume').isVisible(),volume);
+    assert.equal(await speed.getAttribute('aria-pressed'),'false');
+    await expectInput();
+  }
+  await dispatch('touchCancel');
   await screenshot('mobile-landscape', false);
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await page.locator('#fullscreen').tap();
     await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
     await checkLayout({ kind:'landscape', fullscreen:true });
+    assert.deepEqual(await page.locator('#screen').boundingBox(),windowed);
     await screenshot('mobile-landscape-fullscreen', false);
     await touch(2048,'touchStart');
     await expectInput(8);
@@ -1452,7 +1466,7 @@ try {
   await page.setViewportSize({width:400,height:300});
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:compactInsets});
   await load(verticalRom, 'tap');
-  await checkLayout({orientation:'vertical',kind:'compact-landscape'});
+  await checkLayout({orientation:'vertical',kind:'landscape',insets:compactInsets});
   await checkCompactPicture('vertical', compactInsets);
   await screenshot('mobile-400x300-vertical-safe-area', false);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:noInsets});
@@ -1467,6 +1481,7 @@ try {
       await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
       for (const [orientation, file] of [['horizontal', rom], ['vertical', verticalRom]]) {
         await load(file);
+        if (!await page.locator('#fullscreen').isVisible()) await page.locator('#more').tap();
         await page.locator('#fullscreen').tap();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
         await checkLayout({ orientation, kind:'landscape', fullscreen:true, insets });
@@ -1529,7 +1544,7 @@ try {
     await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
     await page.evaluate(() => window.scrollTo(0,0));
     await checkLayout({ orientation, kind:'portrait', insets });
-    assert.deepEqual(await page.locator('main').evaluate(main => {
+    assert.deepEqual(await page.locator('#game').evaluate(main => {
       const style = getComputedStyle(main);
       return [style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft];
     }), ['24px',`${inset}px`,'24px',`${inset}px`]);

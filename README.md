@@ -91,19 +91,18 @@ Keep your original ROM files and exported save states separately.
 2. **Arrow keys or W A S D** select the X keypad; **Enter** is Start, and **Z/X**
    map to A/B. **I / L / K / J** select Y1 / Y2 / Y3 / Y4 independently.
    Click the screen to focus gameplay controls if needed.
-3. The toolbar above gameplay groups **Pause/Resume**, **Reset**, rewind, speed, **Mute**,
+3. The desktop toolbar above gameplay groups **Pause/Resume**, **Reset**, rewind, speed, **Mute**,
    **Volume**, **Display**, and **Fullscreen**. **Reset** reboots the loaded
    cartridge and keeps saved progress. Changing **Console** also reboots the
    cartridge and clears held input. Leaving the tab suspends gameplay and sound.
    A game that was playing resumes automatically when you return. If you chose
    **Pause**, use **Resume** to play again.
    **Fullscreen** shows the game picture and, on touch screens, the controller.
-   In landscape fullscreen on a touch screen, hold a direction on the left
-   while holding speed or rewind on the right. Look for **Save**, **Load**,
-   the state picker and sound controls on the left. **More** opens Pause/Resume,
-   any controls that don’t fit and details of warnings marked with **!**.
-   Other fullscreen layouts keep the controls above the picture.
-   Use **Exit fullscreen** or Escape on a keyboard to return.
+   On touch screens, look on the left for **Save**, **Load** and the state
+   picker. Hold a direction with your left thumb while holding speed or
+   rewind on the right. Sound and fullscreen controls are also on the right.
+   **More** opens Pause/Resume, any controls that don’t fit and details of
+   warnings marked with **!**. Use **Exit fullscreen** or Escape to return.
    Hold **F** or the speed icon to change speed and pitch together. Release to
    return to 1×. The browser remembers your multiplier (default 2×). Fast speeds
    depend on the device.
@@ -137,10 +136,13 @@ Keep your original ROM files and exported save states separately.
    registers or accuracy claims.
 
 Small and touch screens show both X and Y keypads plus A, B, and Start.
-In windowed play the toolbar sits above the game and the cartridge slot follows the gameplay
-area. On short screens, scroll to reach the toolbar or cartridge slot.
-Horizontal games put Y above X on the left, beside the screen when space
-allows. Vertical games put Y at the lower left and X at the lower right.
+On touch screens the controller sits below the picture in portrait and
+beside it in landscape, both in the browser and in fullscreen. Scroll below
+the game in the browser for **Cartridge**, **Console**, **Reset**, **Display**
+and **Help**. Horizontal games put Y above X on the left. Vertical games put
+Y at the lower left and X at the lower right. Look for the dark **Start** button
+separated from A/B. [Compact layouts](docs/issue-172-validation.md) can shift
+some buttons to keep both keypads and the speed controls within reach.
 
 In Help, **Orientation** defaults to **Auto (ROM header)**. Choose
 **Horizontal** for 224×144 or **Vertical** for a 144×224 picture rotated 90°
@@ -339,8 +341,9 @@ reset/modal/visibility races, and execution errors. Dialog focus/Escape,
 conditional resume, Debug Mode, fullscreen and API failures, and initialization
 retry remain covered. Layout checks cover desktop, 375×812 portrait, 320×568
 with simulated safe areas, and 812×375 landscape with both game orientations.
-[Landscape fullscreen checks](docs/issue-170-validation.md) exercise rotation,
-picture bounds, safe areas, overflow controls and independent touch holds.
+[Touch layout checks](docs/issue-172-validation.md) exercise rotation, picture
+bounds, safe areas, Start clearance, overflow controls and independent touch
+holds in the browser and fullscreen.
 Both keypads and A/B/Start are observed through CPU-produced bit tiles, including
 combined presses. Rewind checks compare historical screens and stereo samples,
 exercise eviction and failed native writes, and reopen recent play independently
