@@ -70,6 +70,9 @@ export function joystick(key: "x" | "y", clearKeys: () => void, updateButtons: (
     move(event);
   });
   region.addEventListener("pointermove", move);
+  // Make the whole region a click target so Chromium doesn't redirect edge
+  // touches to nearby controls before pointerdown can capture them.
+  region.addEventListener("click", event => event.preventDefault());
   region.addEventListener("contextmenu", event => event.preventDefault());
   function clear() {
     if (!contact) return;

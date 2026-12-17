@@ -147,10 +147,57 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   await find('.fullscreen-layout:not(.portrait)').waitFor();
   await idle();
   await touch('touchEnd');
-  for (const [width,height,w,h] of [[360,640,350,225],[568,240,280,180],[640,360,448,288],
-    [812,375,574,369],[844,390,602,387]]) {
+  for (const [width,height,w,h] of [[360,640,350,225],[568,240,280,180],[640,360,448,288]]) {
     await page.setViewportSize({width,height});
     await checkRegions(page,[w,h]);
+  }
+
+  // Chromium can adjust touch targets before pointer capture, even when
+  // elementFromPoint hits the joystick. Keep both neighboring actions enabled.
+  await page.setViewportSize({width:812,height:375});
+  await tap('#save-state');
+  await page.waitForFunction(() => !document.querySelector('#load-state').disabled);
+  await page.evaluate(() => {
+    window.neighborClicks = [];
+    document.addEventListener('click', event => {
+      const target = event.target.closest('#save-state, #load-state, #screen');
+      if (target) window.neighborClicks.push(target.id);
+    }, true);
+  });
+  for (const [xMode,yMode] of [['fixed','floating'],['floating','fixed']]) {
+    await tap('#more');
+    await find('#x-input').selectOption(xMode);
+    await find('#y-input').selectOption(yMode);
+    await tap('#menu-close');
+    await page.setViewportSize({width:812,height:375});
+    await checkRegions(page,[574,369]);
+    const top = await find(y).boundingBox();
+    for (const offset of [22,90]) {
+      const start = {id:1,x:top.x+offset,y:top.y+4};
+      await touch('touchStart', start);
+      const held = await find(y + '.is-held').isVisible();
+      await touch('touchEnd');
+      assert.deepEqual(await page.evaluate(() => window.neighborClicks), []);
+      assert.ok(held, `${yMode} Y must own the tap at (${offset}, 4)`);
+      await idle();
+
+      await touch('touchStart', start);
+      await touch('touchMove', await point(y,1,0,50));
+      await expectInput(4);
+      await touch('touchEnd');
+      await expectInput();
+    }
+
+    await page.setViewportSize({width:844,height:390});
+    await checkRegions(page,[602,387]);
+    const box = await find(x).boundingBox();
+    await touch('touchStart', await point(x,1,box.width/2-5));
+    assert.ok(await find(x + '.is-held').isVisible(), `${xMode} X must own the right edge`);
+    await touch('touchMove', await point(x,1,-30));
+    await expectInput(0,8);
+    await touch('touchEnd');
+    await expectInput();
+    assert.deepEqual(await page.evaluate(() => window.neighborClicks), []);
   }
   await tap('#more');
   assert.deepEqual(await choices(), ['floating','fixed']);
