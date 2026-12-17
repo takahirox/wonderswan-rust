@@ -364,10 +364,12 @@ export async function romLibraryChecks(browser, base, errors) {
         await title(phone,failedName);
         await status(phone,'Running');
         await textIncludes(phone,'#cartridge-notice-message',`Could not remember ${failedName}`);
-        const buttons = await phone.locator('#touch-controls button:enabled').all();
+        const buttons = await phone.locator('#touch-controls [data-button]:enabled').all();
         assert.equal(buttons.length,11);
         const {width,height} = phone.viewportSize();
-        const cue = phone.getByText('Storage warning',{exact:true});
+        const cue = phone.locator('#more');
+        assert.ok(await cue.evaluate(button => getComputedStyle(button,'::after').content.includes('!')));
+        assert.ok(await phone.getByText('Storage warning',{exact:true}).isVisible());
         for (const element of [phone.locator('#screen'),cue,...buttons]) {
           const box = await element.boundingBox();
           assert.ok(box && box.width > 0 && box.height > 0 && box.x >= 0 && box.y >= 0

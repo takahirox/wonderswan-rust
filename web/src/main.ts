@@ -3,7 +3,8 @@ import {
   commitRewind, readSession, readCheckpoint, ResumeWriter,
 } from "./saves";
 import { RewindHistory } from "./rewind";
-import { landscapeControls } from "./landscape";
+import { touchControls } from "./landscape";
+import { joystick } from "./joystick";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -169,6 +170,7 @@ async function main() {
   const pressed = new Set<string>();
   const pointers = new Map<number, HTMLButtonElement>();
   const activated = new Map<string, HTMLButtonElement>();
+  const sticks = (["x", "y"] as const).map(key => joystick(key, clearKeys, updateButtons, beginTouch));
   const bindings: Record<string, number> = {
     ArrowUp: 16, KeyW: 16, ArrowRight: 32, KeyD: 32,
     ArrowDown: 64, KeyS: 64, ArrowLeft: 128, KeyA: 128,
@@ -180,6 +182,7 @@ async function main() {
     let mask = [...pressed].reduce((mask, code) => mask | bindings[code], 0);
     for (const button of pointers.values()) mask |= Number(button.dataset.button);
     for (const button of activated.values()) mask |= Number(button.dataset.button);
+    for (const stick of sticks) mask |= stick.mask(orientation === "vertical");
     machine.set_buttons(mask);
     for (const button of touchButtons) button.classList.toggle("is-pressed", (mask & Number(button.dataset.button)) !== 0);
   }
@@ -189,6 +192,7 @@ async function main() {
       if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
     }
     pointers.clear();
+    for (const stick of sticks) stick.clear();
     activated.clear();
     updateButtons();
   }
@@ -357,6 +361,7 @@ async function main() {
     rewindButton.disabled = !rewind.available || loading || faulted || states.busy;
     speedButton.disabled = !running || rewind.active;
     for (const button of touchButtons) button.disabled = !running || rewind.active;
+    for (const stick of sticks) stick.region.ariaDisabled = String(!running || rewind.active);
     states.refresh();
     updateDiagnostics();
     sizeScreen();
@@ -437,6 +442,10 @@ async function main() {
   }
   function focusGame() {
     canvas.focus({ preventScroll: true });
+    if (game.hasAttribute("data-touch")) {
+      game.scrollIntoView({ block: "start", inline: "nearest" });
+      return;
+    }
     const bounds = game.getBoundingClientRect();
     const toolbarTop = toolbar.getBoundingClientRect().top;
     const scrollMargins = getComputedStyle(game);
@@ -683,7 +692,7 @@ async function main() {
     });
   });
 
-  const sides = landscapeControls(game, clearKeys);
+  const sides = touchControls(game, clearKeys);
   function canFocusGame() {
     return !pageAway && !document.hidden && !help.open && !picker.open && !states.open && !sides.menu.open;
   }
@@ -717,16 +726,24 @@ async function main() {
   function restoreWindowedView() {
     if (!fullscreenExitPending || pageAway || document.hidden) return;
     fullscreenExitPending = false;
-    if (canFocusGame()) fullscreenButton.focus({ preventScroll: true });
+    if (canFocusGame()) {
+      const trigger = fullscreenButton.closest("dialog:not([open])") ? element("more") : fullscreenButton;
+      trigger.focus({ preventScroll: true });
+    }
     if (windowedScroll) window.scrollTo(windowedScroll);
     windowedScroll = undefined;
   }
   fullscreenButton.addEventListener("click", async () => {
     clearKeys();
     const notice = element("fullscreen-status");
+    function showFailure(message: string) {
+      notice.textContent = message;
+      // A repeated failure can reuse the previous, already faded animation.
+      for (const animation of notice.getAnimations()) animation.currentTime = 0;
+    }
     notice.textContent = "";
     if (!document.fullscreenEnabled || !game.requestFullscreen) {
-      notice.textContent = "Fullscreen is unavailable.";
+      showFailure("Fullscreen is unavailable.");
       return;
     }
     windowedScroll = { left: window.scrollX, top: window.scrollY };
@@ -734,7 +751,7 @@ async function main() {
       await game.requestFullscreen();
     } catch {
       windowedScroll = undefined;
-      notice.textContent = "Could not enter fullscreen.";
+      showFailure("Could not enter fullscreen.");
     }
   });
   function exitFullscreen() {
@@ -743,10 +760,6 @@ async function main() {
     }
   }
   exitFullscreenButton.addEventListener("click", exitFullscreen);
-  const brand = player.querySelector(".brand")!;
-  const stateControls = brand.querySelector(".state-controls")!;
-  const stateStatus = element("state-status");
-  const fullscreenManagement = exitFullscreenButton.parentElement!;
   const fullscreenViewport = game.querySelector(".fullscreen-viewport")!;
   const playerChrome = [...player.querySelectorAll<HTMLElement>(":scope > :not(#game)"), debugPanel];
   let gameplayFullscreen = false;
@@ -754,17 +767,7 @@ async function main() {
     const active = document.fullscreenElement === game;
     if (active === gameplayFullscreen) return;
     gameplayFullscreen = active;
-    if (active) {
-      exitFullscreenButton.before(stateControls);
-      exitFullscreenButton.before(speedControls);
-      fullscreenManagement.append(stateStatus);
-      fullscreenViewport.scrollTo(0, 0);
-    } else {
-      sides.reset();
-      brand.append(stateControls);
-      toolbar.querySelector(".display-control")!.before(speedControls);
-      toolbar.append(stateStatus);
-    }
+    if (active) fullscreenViewport.scrollTo(0, 0);
     // A dialog outside the fullscreen target may have opened during the request.
     const outsideDialogOpen = help.open || picker.open;
     if (active && outsideDialogOpen) exitFullscreen();
@@ -779,7 +782,7 @@ async function main() {
       restoreWindowedView();
     }
   });
-  // Landscape touch play always uses the largest whole-edge fit. Elsewhere
+  // Touch play always uses the largest whole-edge fit. Elsewhere
   // retain the integer preference and the existing 4× limit.
   function sizeScreen() {
     const vertical = orientation === "vertical";
@@ -805,9 +808,9 @@ async function main() {
   const resize = new ResizeObserver(sizeScreen);
   resize.observe(screenFrame);
   resize.observe(game);
-  sides.landscape.addEventListener("change", sizeScreen);
+  sides.touch.addEventListener("change", sizeScreen);
   window.addEventListener("resize", () => {
-    if (gameplayFullscreen && game.hasAttribute("data-landscape")) clearKeys();
+    if (sides.touch.matches) clearKeys();
     else clearGameInput();
   });
 
@@ -815,7 +818,7 @@ async function main() {
     if (event.isTrusted && running && canFocusGame() && sound.needsUnlock) sound.unlock();
   }
   // Mouse presses grant activation on down, touch and pen on release.
-  for (const control of [screenFrame, ...touchButtons, speedButton, rewindButton]) {
+  for (const control of [screenFrame, ...touchButtons, ...sticks.map(stick => stick.region), speedButton, rewindButton]) {
     control.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button === 0) unlockGameAudio(event);
     });
@@ -928,12 +931,16 @@ async function main() {
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
+  function beginTouch(event: PointerEvent, target: HTMLElement) {
+    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return false;
+    event.preventDefault();
+    canvas.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    return true;
+  }
   for (const button of touchButtons) {
     button.addEventListener("pointerdown", (event) => {
-      if (!running || help.open || states.open || (event.pointerType === "mouse" && event.button !== 0)) return;
-      event.preventDefault();
-      canvas.focus({ preventScroll: true });
-      button.setPointerCapture(event.pointerId);
+      if (!beginTouch(event, button)) return;
       pointers.set(event.pointerId, button);
       updateButtons();
     });

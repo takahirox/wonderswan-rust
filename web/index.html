@@ -111,7 +111,8 @@
                   </canvas>
                   <canvas id="screen-effect" width="224" height="144" aria-hidden="true" hidden></canvas>
                 </div>
-                <p id="empty-state">Load a ROM to play</p>
+                <p id="empty-state"><span class="desktop-hint">Load a ROM to play</span>
+                  <span class="touch-hint">Scroll down to insert a cartridge</span></p>
               </div>
               <div id="touch-controls" role="group" aria-label="Touch controller">
                 <div class="left-side">
@@ -142,7 +143,7 @@
             </div>
           </div>
           <div class="side-tools">
-            <button type="button" id="more" aria-describedby="state-status notice rtc-notice console-notice error" aria-haspopup="dialog" aria-controls="play-menu">More</button>
+            <button type="button" id="more" aria-describedby="state-status notice rtc-notice console-notice error cartridge-notice-message" aria-haspopup="dialog" aria-controls="play-menu">More</button>
           </div>
           <dialog id="play-menu" aria-labelledby="play-menu-title" closedby="any">
             <div class="dialog-heading">
@@ -228,6 +229,26 @@
         </dialog>
         <dialog id="help" aria-labelledby="help-title">
           <div class="dialog-heading"><h2 id="help-title">Help</h2><button id="help-close" type="button" autofocus>Close</button></div>
+          <section id="directional-input" aria-labelledby="controls-title">
+            <h3 id="controls-title">Controls</h3>
+            <fieldset>
+              <legend>Directional input</legend>
+              <label>X Keypad
+                <select id="x-input">
+                  <option value="dpad">D-pad</option>
+                  <option value="fixed">Fixed joystick</option>
+                  <option value="floating">Floating joystick</option>
+                </select>
+              </label>
+              <label>Y Keypad
+                <select id="y-input">
+                  <option value="dpad">D-pad</option>
+                  <option value="fixed">Fixed joystick</option>
+                  <option value="floating">Floating joystick</option>
+                </select>
+              </label>
+            </fieldset>
+          </section>
           <p>Choose Insert cartridge → Open local ROM… to open a .ws or .wsc file.
             The player remembers a copy in this browser when storage is available.
             Pick it again under My cartridges, or choose Remove to delete the copy and keep your progress.
@@ -280,8 +301,10 @@
           <p id="orientation-help">Auto uses the cartridge header. Choose Horizontal or Vertical to rotate the picture and touch controls together without restarting. Your choice is saved in this browser for this cartridge’s ROM contents. Turning your phone only changes how the player fits on screen.</p>
           <p>Each keypad keeps its physical X or Y labels and keyboard bindings. Clockwise from the top, the buttons are 1, 2, 3, 4 in Horizontal and 2, 3, 4, 1 in Vertical.</p>
           <h3>Display</h3>
-          <p>In landscape fullscreen on a touch screen, hold speed or rewind on the right.
-            Look for Save, Load and sound controls on the left. Open More for Pause, any controls that don’t fit and storage warnings.
+          <p>On touch screens, look for Save, Load and the state picker on the left.
+            Hold speed or rewind on the right, where you’ll also find sound and fullscreen controls.
+            Open More for Pause, controls that don’t fit and warnings marked with !.
+            Scroll below the game for cartridges, Reset and Display.
             Use Exit fullscreen or Escape to return to the player. Your browser may leave fullscreen when opening a file dialog.</p>
           <p>Retro CRT adds a mask and scanlines. Clean shows sharp pixels. LCD Light adds subtle cells and persistence. LCD Authentic uses a stronger effect tailored to each console. Your choice stays in this browser. If graphics effects fail, the player uses Clean.</p>
           <p>After choosing a display effect, press Escape or click the game screen to return to gameplay input.</p>

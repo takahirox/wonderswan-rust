@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { romLibraryChecks } from './rom-library.mjs';
 import { saveStateChecks } from './save-states.mjs';
 import { installPlayerClock } from './player-clock.mjs';
+import { joystickChecks } from './joystick.mjs';
 
 const base = process.env.WS_PREVIEW_URL ?? 'http://127.0.0.1:4173/wonderswan-rust/';
 const rom = fileURLToPath(new URL('../../fixtures/generated/keypad-horizontal.ws', import.meta.url));
@@ -138,7 +139,7 @@ async function screenshot(name, fullPage = true) {
 }
 function waitForFullscreenExit() {
   return page.waitForFunction(() => !document.fullscreenElement
-    && !document.querySelector('#controls').inert && document.activeElement.id === 'fullscreen');
+    && !document.querySelector('#controls').inert && document.activeElement.id === (document.querySelector('#fullscreen').closest('dialog') ? 'more' : 'fullscreen'));
 }
 async function checkIconButton(name) {
   const button = page.getByRole('button', { name, exact:true });
@@ -147,7 +148,7 @@ async function checkIconButton(name) {
   assert.equal(await button.locator('svg[aria-hidden="true"]').isVisible(), true);
 }
 async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fullscreen = false,
-  insets } = {}) {
+  insets, minStartGap } = {}) {
   // Let ResizeObserver snap the canvas edges after the grid reflows.
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const layout = await page.locator('#screen').evaluate(canvas => {
@@ -159,7 +160,7 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       left: parseFloat(padding.paddingLeft), right: innerWidth - parseFloat(padding.paddingRight),
       top: parseFloat(padding.paddingTop), bottom: innerHeight - parseFloat(padding.paddingBottom),
     };
-    const sides = game.hasAttribute('data-landscape');
+    const sides = game.hasAttribute('data-touch');
     const management = [...document.querySelectorAll(sides
       ? '.fullscreen-layout :is(button:not([data-button]), select, input)'
       : '.fullscreen-management :is(button, select)')].map(control => {
@@ -172,26 +173,21 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       management, viewport:[innerWidth,innerHeight],
       fullscreenOverflow:[viewport, game].map(element =>
         [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]),
-      game:rect('#game'), player:rect('#player'), toolbar:rect('#controls'), cartridge:rect('.cartridge'),
-      pause:rect('#pause'), reset:rect('#reset'),
+      game:rect('#game'), toolbar:rect('#controls'), cartridge:rect('.cartridge'),
       toolbarTargets:[rect('#sound'), rect('#fullscreen'), rect('#hold-rewind'), rect('#hold-speed'), rect('#speed-multiplier')],
       fullscreen:document.fullscreenElement?.id,
       xPad:rect('.x-pad'), yPad:rect('.y-pad'),
       touch:[...document.querySelectorAll('#touch-controls [data-button]')].map(button => {
         const box = button.getBoundingClientRect();
         const center = box.top + box.height/2;
-        const visible = document.fullscreenElement
-          ? center >= viewport.getBoundingClientRect().top && center < safe.bottom
-          : center >= 0 && center < innerHeight;
         return {mask:Number(button.dataset.button), ...box.toJSON(),
-          hit: visible
-            ? document.elementFromPoint(box.left + box.width/2, center) === button : null};
+          hit: document.elementFromPoint(box.left + box.width/2, center) === button};
       }),
       overflow:document.documentElement.scrollWidth > innerWidth,
       backing:[canvas.width,canvas.height], pixels:getComputedStyle(canvas).imageRendering,
     };
   });
-  const { image, frame, effect, safe, game, player, toolbar, cartridge, pause, reset, touch, xPad, yPad } = layout;
+  const { image, frame, effect, safe, game, toolbar, cartridge, touch, xPad, yPad } = layout;
   const overlaps = (a,b) => a.top < b.bottom && a.bottom > b.top && a.left < b.right && a.right > b.left;
   const withinSafeArea = box => box.left >= safe.left && box.right <= safe.right
     && box.top >= safe.top && box.bottom <= safe.bottom;
@@ -205,17 +201,24 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
   assert.ok(Math.abs(image.left + image.right - frame.left - frame.right) <= 3, 'picture is horizontally centered');
   assert.ok(Math.abs(image.top + image.bottom - frame.top - frame.bottom) <= 3, 'picture is vertically centered');
   if (effect.width) assert.deepEqual(effect, image, 'shader covers the same image bounds');
-  const sides = fullscreen && kind === 'landscape';
+  const sides = kind !== 'desktop';
   assert.equal(layout.sides, sides);
-  if (fullscreen) {
-    if (insets) {
-      const [width, height] = layout.viewport;
-      const min = sides ? 0 : 8;
-      assert.deepEqual([safe.left,safe.top,safe.right,safe.bottom],
-        [Math.max(min,insets.left),Math.max(min,insets.top),width - Math.max(min,insets.right),height - Math.max(min,insets.bottom)],
-        'fullscreen keeps the simulated safe area');
+  if (insets) {
+    const [width, height] = layout.viewport;
+    assert.deepEqual([safe.left,safe.top,safe.right,safe.bottom],
+      [insets.left,insets.top,width - insets.right,height - insets.bottom], 'game keeps the simulated safe area');
+  }
+  if (fullscreen || sides) {
+    assert.ok(withinSafeArea(image), 'picture fits inside the safe area');
+    assert.deepEqual(layout.fullscreenOverflow, [[0,0],[0,0]], 'game and controls fit without scrolling');
+    for (const [index, target] of layout.management.entries()) {
+      assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44,
+        `${target.id} has a reachable 44×44 hit target at ${layout.viewport} (${target.x},${target.y})`);
+      assert.ok((sides ? !overlaps(target, image) : target.bottom < frame.top) && touch.every(button => !overlaps(target, button)));
+      assert.ok(layout.management.slice(index + 1).every(other => !overlaps(target, other)), target.id);
     }
-    assert.ok(withinSafeArea(image), 'picture fits inside the fullscreen safe area');
+  }
+  if (fullscreen) {
     assert.equal(await page.locator('#player > :not(#game):not([inert]), #debug-panel:not([inert])').count(), 0);
     // Use Chromium's accessibility tree to verify native inert semantics.
     const session = await page.context().newCDPSession(page);
@@ -225,43 +228,20 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     const buttons = exposed.filter(node => node.role?.value === 'button').map(node => node.name.value);
     if (sides) {
       assert.ok(buttons.includes('More'));
-      for (const id of ['hold-rewind','hold-speed']) {
-        const hold = layout.management.find(target => target.id === id);
-        assert.ok(layout.stacked ? hold.top >= image.bottom : hold.left >= image.right);
-      }
-      for (const target of layout.management.filter(t => ['save-state','load-state','select-state','sound','volume'].includes(t.id))) {
-        assert.ok(target.right <= image.left, target.id);
-      }
-      assert.ok([image.x,image.y,image.width,image.height].every(Number.isInteger));
-      if (!layout.stacked) {
-        assert.ok(Math.abs(image.left + image.right - safe.left - safe.right) <= 1);
-        if (!layout.below) assert.ok(Math.abs(image.top + image.bottom - safe.top - safe.bottom) <= 1);
-      }
+      for (const name of ['Hold to rewind', 'Hold to change speed', 'Start (Enter)']) assert.ok(buttons.includes(name));
     } else {
-      assert.equal(buttons.length, kind === 'desktop' ? 6 : 17);
+      assert.equal(buttons.length, 6);
       assert.ok(buttons.some(name => name.startsWith('Save state ')));
       for (const name of ['Save', 'Load', 'Hold to rewind', 'Hold to change speed', 'Exit fullscreen']) assert.ok(buttons.includes(name), name);
       assert.deepEqual(exposed.filter(node => node.role?.value === 'combobox').map(node => node.name.value), ['Hold speed multiplier']);
       assert.equal(exposed.some(node => ['heading','link','slider'].includes(node.role?.value)), false);
       assert.equal(layout.management.length, 7);
     }
-    for (const [index, target] of layout.management.entries()) {
-      assert.ok(withinSafeArea(target) && target.hit && target.width >= 44 && target.height >= 44,
-        `${target.id} has a reachable 44×44 fullscreen hit target`);
-      assert.ok((sides ? !overlaps(target, image) : target.bottom < frame.top) && touch.every(button => !overlaps(target, button)));
-      assert.ok(layout.management.slice(index + 1).every(other => !overlaps(target, other)));
-    }
     if (kind === 'desktop') assert.ok(touch.every(target => target.width === 0));
-  } else {
+  } else if (!sides) {
     assert.ok(toolbar.bottom <= game.top, 'toolbar precedes gameplay');
     assert.ok(layout.toolbarTargets.every(({width,height}) => width >= 44 && height >= 44),
       'Mute, Fullscreen and speed controls have 44×44 hit targets');
-    if (insets) {
-      const [width] = layout.viewport;
-      assert.deepEqual([player.left, player.right], [insets.left, width - insets.right],
-        'windowed player uses the simulated side insets');
-      assert.ok(frame.left >= player.left && frame.right <= player.right, 'screen fits the windowed safe width');
-    }
   }
   if (kind === 'desktop' && !fullscreen) {
     assert.ok(frame.right < cartridge.left && cartridge.top === frame.top, 'slot sits beside the screen');
@@ -273,17 +253,8 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     const a = button(4), b = button(8), start = button(2);
     for (const [index,target] of touch.entries()) {
       assert.ok(target.width >= 44 && target.height >= 44, `button ${target.mask} has a practical touch target`);
-      if (target.hit !== null) assert.ok(target.hit, `button ${target.mask} receives hits at its center`);
-      if (fullscreen) {
-        assert.ok(target.left >= safe.left && target.right <= safe.right,
-          `button ${target.mask} fits the fullscreen safe width`);
-        assert.ok(withinSafeArea(target), `button ${target.mask} fits the fullscreen safe area`);
-      } else {
-        const [left,right] = insets ? [player.left,player.right] : [0,layout.viewport[0]];
-        assert.ok(target.left >= left && target.right <= right, `button ${target.mask} fits the windowed safe width`);
-        assert.ok(target.top >= Math.max(pause.bottom,reset.bottom) + 24,
-          `button ${target.mask} is separated from Pause and Reset`);
-      }
+      assert.ok(target.hit, `button ${target.mask} receives hits at its center`);
+      assert.ok(withinSafeArea(target), `button ${target.mask} fits the safe area`);
       assert.ok(!overlaps(target,frame), `button ${target.mask} clears the screen`);
       assert.ok(touch.slice(index+1).every(other => !overlaps(target,other)), `button ${target.mask} clears other targets`);
     }
@@ -294,46 +265,54 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       assert.ok(left.left < up.left && up.left === down.left && down.left < right.left);
     }
     assert.ok(a.top < b.top, 'A is above B');
+    const middle = (safe.left + safe.right) / 2;
+    const gap = Math.min(...touch.filter(t => t !== start).map(t => Math.hypot(
+      Math.max(0, t.left - start.right, start.left - t.right),
+      Math.max(0, t.top - start.bottom, start.top - t.bottom))));
+    const cramped = safe.bottom - safe.top < 230 || safe.right - safe.left < 330;
+    assert.ok(gap >= (minStartGap ?? (cramped ? 12 : 20)), `START clearance ${gap}px at ${layout.viewport} ${orientation}`);
+    const onRight = t => (layout.stacked ? t.left + t.width / 2 : t.left) >= middle;
+    assert.ok(yPad.right <= middle && onRight(a) && onRight(b), `${orientation} controls at ${layout.viewport}`);
+    if (!cramped || layout.stacked) assert.ok(start.left >= middle);
     if (orientation === 'horizontal') {
       assert.ok(yPad.bottom < xPad.top && yPad.left === xPad.left && a.left > b.left);
-      // The tight columns can share an edge when their gaps have closed.
-      const flushColumns = fullscreen ? safe.right - safe.left < 236 : player.width === 220;
-      const clearsPad = left => xPad.right < left || (flushColumns && xPad.right === left);
-      if (!fullscreen && player.width < 220) {
-        assert.ok(a.top >= xPad.bottom && start.top >= xPad.bottom, 'actions and Start stack below the pads');
-      } else assert.ok(clearsPad(b.left), 'the action column clears the pad');
-      if (sides && layout.stacked) {
-        assert.ok(xPad.right <= image.left && image.bottom <= a.top && image.bottom <= start.top);
-      } else if (kind === 'landscape') {
-        assert.ok(xPad.right < frame.left && frame.right < b.left && frame.right < start.left);
-      } else if (kind === 'compact-landscape') {
-        assert.ok(clearsPad(frame.left) && frame.bottom <= a.top && frame.bottom <= start.top);
-      } else {
-        assert.ok(touch.every(target => target.top >= frame.bottom), 'horizontal controller follows the screen');
-      }
+      if (layout.stacked) assert.ok(xPad.right <= image.left && image.bottom <= a.top && image.bottom <= start.top);
     } else {
-      assert.ok(yPad.right < xPad.left);
-      assert.ok(yPad.top === xPad.top && a.left < b.left);
-      assert.ok(frame.right <= a.left && b.bottom <= yPad.top && start.bottom <= xPad.top);
-      if (!sides) assert.ok(frame.right <= start.left);
-      if (kind !== 'landscape') assert.ok(frame.bottom <= yPad.top, 'vertical keypads are below the screen');
+      assert.ok(xPad.left >= middle && yPad.top === xPad.top && a.left < b.left);
+      assert.ok(b.bottom <= xPad.top);
     }
+    const controls = layout.management;
+    for (const id of ['hold-rewind','hold-speed','more']) assert.ok(controls.some(t => t.id === id), id);
+    if (!cramped) assert.ok(controls.some(t => t.id === (fullscreen ? 'exit-fullscreen' : 'fullscreen')));
+    for (const t of controls) {
+      if (['save-state','load-state','select-state'].includes(t.id)) assert.ok(t.right <= middle, t.id);
+      else if (!cramped || ['hold-rewind','hold-speed','sound','volume'].includes(t.id)) assert.ok(onRight(t), t.id);
+    }
+    assert.ok([image.x,image.y,image.width,image.height].every(Number.isInteger));
+    if (kind === 'portrait') {
+      assert.ok(touch.concat(controls).every(t => t.top >= image.bottom), 'picture above controller');
+    } else if (!layout.stacked) {
+      assert.ok(Math.abs(image.left + image.right - safe.left - safe.right) <= 1);
+      if (!layout.below) assert.ok(Math.abs(image.top + image.bottom - safe.top - safe.bottom) <= 1);
+    }
+    if (!fullscreen) assert.ok(toolbar.top >= game.bottom);
   }
-  if (fullscreen) {
-    assert.deepEqual(layout.fullscreenOverflow, [[0,0],[0,0]], 'fullscreen fits at the tested size');
-  }
-  const management = ['#model','#pause','#reset','#load-rom','#fullscreen','#settings','#sound','#volume','#display-effect',
-    '#hold-rewind','#hold-speed','#speed-multiplier'];
+  const management = ['#model','#pause','#reset','#load-rom','#settings','#display-effect'];
   for (const selector of fullscreen ? [] : management) {
     const box = await page.locator(selector).boundingBox();
-    const viewport = page.viewportSize();
-    assert.ok(box && box.x >= 0 && box.x + box.width <= viewport.width, `${selector} fits viewport`);
-    assert.ok(box.height >= 44, `${selector} has practical touch target`);
-    if (kind === 'landscape' && !['#model','#load-rom'].includes(selector)) {
-      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height, `${selector} (${JSON.stringify(box)}) fits the first landscape viewport`);
-    }
+    assert.ok(box && box.x >= 0 && box.x + box.width <= layout.viewport[0], `${selector} fits viewport`);
+    assert.ok(box.width >= 44 && box.height >= 44, `${selector} has practical touch target`);
   }
   return frame;
+}
+async function checkHorizontalTools(saveRows) {
+  for (const id of ['sound','volume','speed-multiplier']) {
+    assert.ok(await page.locator(`.right-side #${id}`).isVisible(), id);
+  }
+  for (const id of ['save-state','load-state']) {
+    assert.equal(await page.locator(`.left-side #${id}`).isVisible(),saveRows >= 1,id);
+  }
+  assert.equal(await page.locator('.left-side #select-state').isVisible(),saveRows === 2);
 }
 async function checkLandscapePlay(session, point, dispatch) {
   const picture = () => page.locator('#screen').boundingBox();
@@ -383,8 +362,8 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(812,375,[546,351],44,0);
   await resize(812,375,[546,351],0,44);
   await resize(844,390,[602,387]);
-  assert.ok(await page.locator('.left-side #sound').isVisible());
-  assert.equal(await page.locator('#volume').isVisible(),false);
+  assert.ok(await page.locator('.right-side #sound').isVisible());
+  assert.ok(await page.locator('.right-side #volume').isVisible());
 
   const wide = await resize(932,430,[658,423]);
   for (const id of ['save-state','load-state','select-state','sound','volume','exit-fullscreen','speed-multiplier']) {
@@ -414,17 +393,21 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(667,375,[462,297]);
   assert.equal(await targetCode('#select-state'),first);
   await chooseTarget(second);
-  await resize(834,390,[602,387]); // Narrowest picker sharing its row with mute.
+  await resize(834,390,[602,387]);
   assert.equal(await targetCode('#select-state'),second);
 
-  const compact = await resize(640,250,[350,225]);
+  // The wide pads leave exactly one quick row at 226px.
+  await resize(532,226,[252,162]);
+  assert.ok(await page.locator('.left-side #save-state').isVisible());
+  const compact = await resize(532,225,[252,162]);
   assert.equal(await page.locator('#save-state').isVisible(),false);
+  assert.ok(await page.locator('.right-side #sound').isVisible());
+  await tap('sound');
+  await tap('sound');
   await tap('more');
   assert.equal(await focus(),'menu-close');
   assert.equal(await volume.inputValue(),level);
   await volume.tap();
-  await tap('sound');
-  await tap('sound');
   await page.locator('#speed-multiplier').selectOption('2');
   assert.equal(await targetCode('#select-state'),second);
   await chooseTarget(first);
@@ -439,15 +422,21 @@ async function checkLandscapePlay(session, point, dispatch) {
   assert.equal(await focus(),'more');
   assert.deepEqual(await picture(),compact);
 
-  const normal = await resize(640,360,[448,288]);
-  assert.ok(await page.locator('#save-state').isVisible());
-  assert.equal(await page.locator('#select-state').isVisible(),false);
+  await resize(732,240,[364,234]);
+  await checkHorizontalTools(1);
+  await resize(640,300,[448,288]);
+  await checkHorizontalTools(0);
+  const quick = await resize(640,315,[448,288]);
+  await checkHorizontalTools(1);
   assert.equal(await targetCode('#save-state'),first);
   await tap('more');
   await chooseTarget(second);
   await tap('menu-close');
   assert.equal(await targetCode('#save-state'),second);
-  assert.deepEqual(await picture(),normal);
+  assert.deepEqual(await picture(),quick);
+  const normal = await resize(640,360,[448,288]);
+  await checkHorizontalTools(2);
+  assert.equal(await targetCode('#select-state'),second);
   assert.equal(await page.locator('#speed-multiplier').inputValue(),'2');
   await page.locator('#speed-multiplier').selectOption('3');
   const direction = await point('[data-button="16"]',1);
@@ -1086,6 +1075,11 @@ try {
   await checkLayout({ kind:'portrait' });
   assert.equal(await page.locator('#touch-controls .dpad:visible').count(), 2);
   await screenshot('mobile-empty');
+  await page.locator('#more').tap();
+  await page.locator('#x-input').selectOption('fixed');
+  assert.equal(await page.locator('.x-pad .joystick').getAttribute('aria-disabled'), 'true');
+  await page.locator('#x-input').selectOption('dpad');
+  await page.locator('#menu-close').tap();
   assert.equal(await page.getByRole('slider',{name:'Volume',exact:true}).inputValue(),'70');
   const mobileMute = page.getByRole('button', { name:'Mute', exact:true });
   await mobileMute.tap();
@@ -1093,16 +1087,34 @@ try {
   await mobileMute.tap();
   assert.equal(await mobileMute.getAttribute('aria-pressed'),'false');
   await page.locator('#volume').tap();
+  await page.evaluate(() => Object.defineProperty(document, 'fullscreenEnabled', { configurable:true, value:false }));
+  for (const [width,height,inMenu] of [[312,229,true],[844,390,false]]) {
+    await page.setViewportSize({width,height});
+    if (inMenu) await page.locator('#more').tap();
+    const notice = page.locator(inMenu ? '#play-menu #fullscreen-status' : '.fullscreen-layout > #fullscreen-status');
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      await page.locator('#fullscreen').tap();
+      assert.match(await notice.textContent(), /unavailable/);
+      await checkInViewport('#fullscreen-status');
+      // Finish the actual fade without sleeping three seconds between attempts.
+      assert.deepEqual(await notice.evaluate(element => {
+        const opacity = getComputedStyle(element).opacity;
+        element.getAnimations()[0].finish();
+        return [opacity, getComputedStyle(element).opacity];
+      }), ['1','0'], `fullscreen feedback at ${width}×${height}, attempt ${attempt}`);
+    }
+    if (inMenu) await page.locator('#menu-close').tap();
+  }
+  await page.evaluate(() => delete document.fullscreenEnabled);
   if (await page.evaluate(() => document.fullscreenEnabled)) {
-    await page.setViewportSize({width:844,height:390});
     await page.locator('#fullscreen').tap();
     await checkLayout({kind:'landscape',fullscreen:true});
     assert.ok(await page.locator('#empty-state').isVisible());
     assert.ok(await page.locator('#save-state').isDisabled());
     await page.locator('#exit-fullscreen').tap();
     await waitForFullscreenExit();
-    await page.setViewportSize({width:375,height:812});
   }
+  await page.setViewportSize({width:375,height:812});
   await load();
   await page.evaluate(() => window.scrollTo(0,0));
   await checkLayout({ kind:'portrait' });
@@ -1122,7 +1134,7 @@ try {
     await checkLayout({ kind:'portrait', fullscreen:true });
     assert.equal(await speed.getAttribute('aria-pressed'), 'false');
     await page.keyboard.up('f');
-    assert.equal(await page.locator('.fullscreen-management #speed-multiplier').inputValue(), '3');
+    assert.equal(await page.locator('.right-side #speed-multiplier').inputValue(), '3');
     const session = await mobile.newCDPSession(page);
     const point = async (selector, id) => {
       const box = await page.locator(selector).boundingBox();
@@ -1157,7 +1169,7 @@ try {
     await checkIconButton('Exit fullscreen');
     await page.getByRole('button', { name:'Exit fullscreen', exact:true }).tap();
     await waitForFullscreenExit();
-    assert.equal(await page.locator('#controls #speed-multiplier').inputValue(), '3');
+    assert.equal(await page.locator('.right-side #speed-multiplier').inputValue(), '3');
 
     for (const [trigger, dialog, close] of [
       ['settings', 'help', 'help-close'],
@@ -1268,6 +1280,7 @@ try {
   const closeBox = await page.locator('#help-close').boundingBox();
   assert.ok(closeBox.y >= 0 && closeBox.y + closeBox.height <= 812, 'dialog close stays visible when scrolled');
   await closeHelp(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await checkLayout({ kind:'portrait' });
   await screenshot('mobile-debug');
   await page.locator('#debug-close').tap();
@@ -1279,8 +1292,63 @@ try {
   await load(verticalRom);
   await page.locator('#display-effect').selectOption('retro-crt');
   await page.evaluate(() => window.scrollTo(0,0));
-  await checkLayout({ orientation:'vertical', kind:'portrait' });
+  async function checkVerticalPhone(fullscreen = false) {
+    await checkLayout({ orientation:'vertical', kind:'portrait', fullscreen });
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height], [369,574], '375×812 fits the largest vertical picture');
+    for (const id of ['sound','volume','more',fullscreen ? 'exit-fullscreen' : 'fullscreen']) {
+      assert.ok(await page.locator(`.right-side .side-tools #${id}`).isVisible(), `${id} fits the 375×812 tool row`);
+    }
+  }
+  await checkVerticalPhone();
   await screenshot('mobile-vertical', false);
+  // Keep the previous fullscreen fits on short portraits and retain all
+  // ten direct tools above the keypads on a tall phone.
+  const noInsets = {top:0,right:0,bottom:0,left:0};
+  for (const [width,height,minWidth,minHeight,options] of [
+    [360,600,225,350,{visible:20}], [375,600,252,392], [480,600,252,392], [580,700,315,490],
+    [390,844,387,602,{visible:21}],
+    // Larger pictures still take priority over a second row of tools.
+    [600,900,441,686], [834,1112,585,910],
+    // Each 183px half can fit four compact targets in a single row.
+    [390,660,261,406,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:20}],
+    [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:12}],
+    // Just below two 148px columns, at the reported inset and at the
+    // limit for two 136px pads. Narrower pads need three full rows.
+    [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:13}}],
+    [320,568,180,280,{insets:{top:24,bottom:24,left:16,right:16}}],
+    [320,568,180,280,{insets:{top:24,bottom:24,left:24,right:24}}],
+    [320,568,153,238,{insets:{top:24,bottom:24,left:24,right:25}}],
+    [360,640,225,350,{insets:{top:24,bottom:24,left:0,right:0},minStartGap:14}],
+  ]) {
+    await checkPortraitFit('vertical',width,height,minWidth,minHeight,options);
+  }
+  async function checkPortraitFit(orientation,width,height,minWidth,minHeight,{visible,insets,minStartGap,saveRows} = {}) {
+    await page.setViewportSize({width,height});
+    if (insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
+    for (const fullscreen of [false,true]) {
+      if (fullscreen) {
+        if (!await page.evaluate(() => document.fullscreenEnabled)) break;
+        await page.locator('#fullscreen').tap();
+        await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
+      }
+      await checkLayout({orientation,kind:'portrait',fullscreen,insets,minStartGap});
+      const image = await page.locator('#screen').boundingBox();
+      const left = insets?.left ?? 0;
+      const safeWidth = width - left - (insets?.right ?? 0);
+      assert.ok(image.width >= minWidth && image.height >= minHeight,
+        `${orientation} picture ${image.width}×${image.height} at ${width}×${height}, safe width=${safeWidth}, fullscreen=${fullscreen}`);
+      const toggle = await page.locator(fullscreen ? '#exit-fullscreen' : '#fullscreen').boundingBox();
+      assert.ok(toggle && toggle.x >= left + safeWidth / 2, `fullscreen stays on the right at safe width ${safeWidth}`);
+      if (visible) assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(), visible);
+      if (saveRows !== undefined) await checkHorizontalTools(saveRows);
+      if (fullscreen) {
+        await page.locator('#exit-fullscreen').tap();
+        await waitForFullscreenExit();
+      }
+    }
+    if (insets) await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:noInsets});
+  }
   await page.setViewportSize({ width:375,height:736 });
   await page.evaluate(() => window.scrollTo(0,0));
   await checkLayout({ orientation:'vertical', kind:'portrait' });
@@ -1297,7 +1365,7 @@ try {
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await page.locator('#fullscreen').tap();
     await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
-    await checkLayout({ orientation:'vertical', kind:'portrait', fullscreen:true });
+    await checkVerticalPhone(true);
     const image = await page.locator('#screen').boundingBox();
     await page.locator('#notice').evaluate(notice => { notice.textContent = 'Test fullscreen save notice'; });
     assert.equal(await page.locator('#notice').evaluate(notice => Boolean(notice.closest('[inert]'))), true);
@@ -1348,7 +1416,7 @@ try {
 
     const screenBox = await screen.boundingBox();
     const toolbar = await page.locator('#controls').boundingBox();
-    assert.ok(screenBox && toolbar && toolbar.y + toolbar.height + 24 <= screenBox.y,
+    assert.ok(screenBox && toolbar && toolbar.y >= screenBox.y + screenBox.height,
       '680×340 portrait cartridge leaves the toolbar clear');
     const mute = page.locator('#sound');
     const wasMuted = await mute.getAttribute('aria-pressed');
@@ -1376,6 +1444,14 @@ try {
     await waitForFullscreenExit();
   }
   console.log('640×360 portrait cartridge and all 11 touch buttons fit together during landscape play');
+  // Audio and speed fit in two compact rows, or four when both groups wrap.
+  for (const [width,height,w,h] of [[640,252,162,252],[568,350,225,350]]) {
+    await page.setViewportSize({width,height});
+    await checkLayout({orientation:'vertical',kind:'landscape'});
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height],[w,h]);
+    assert.equal(await page.locator('.fullscreen-layout :is(button,select,input):visible').count(),21);
+  }
   await page.setViewportSize({ width:812,height:375 });
   await load(rom, 'tap');
   const landscapeInsets = {top:0,right:24,bottom:21,left:24};
@@ -1414,14 +1490,62 @@ try {
   await expectInput();
   assert.equal(await page.locator('.is-pressed').count(),0);
   await load(rom, 'tap');
-  await checkInViewport('#controls');
+  await checkInViewport('#speed-controls');
   await checkGameplayInViewport();
+  const windowed = await page.locator('#screen').boundingBox();
   await checkLayout({ kind:'landscape' });
+  // Touch the edges facing START, then combine A+B and release one finger.
+  const contact = async (selector, id, edge = false) => {
+    const box = await page.locator(selector).boundingBox();
+    return {id, x:box.x + box.width / 2, y:box.y + (edge ? box.height - 2 : box.height / 2)};
+  };
+  const dispatch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', {type,touchPoints});
+  const a = await contact('[data-button="4"]',1,true);
+  const b = await contact('[data-button="8"]',2,true);
+  await dispatch('touchStart',a,b);
+  await expectInput(0,0,12);
+  await dispatch('touchEnd',a);
+  await expectInput(0,0,8);
+  await dispatch('touchCancel');
+  await expectInput();
+  await dispatch('touchStart', {...b,y:b.y+8});
+  await inputFrames();
+  // Chromium may adjust a near miss back onto B. It must never reach START.
+  assert.equal(await page.locator('.start.is-pressed').count(),0);
+  await dispatch('touchEnd');
+  await expectInput();
+  await touch(2,'touchStart');
+  await expectInput(0,0,2);
+  await touch(2,'touchEnd');
+  await expectInput();
+
+  const speed = page.locator('#hold-speed');
+  await dispatch('touchStart',await contact('[data-button="64"]',1,true),await contact('#hold-speed',2));
+  await expectInput(0,4);
+  assert.equal(await speed.getAttribute('aria-pressed'),'true');
+  for (const [width,height,w,h,volume,saveRows] of [
+    [844,302,462,297,true], [568,240,280,180,false],
+    // Share the audio row, compact the speed row, then wrap both groups.
+    [732,240,364,234,true,1], [756,270,420,270,true,1],
+    [640,300,448,288,true,0], [640,315,448,288,true,1], [640,360,448,288,true,2],
+    [360,640,350,225,true], [390,844,378,243,true], [844,390,602,387,true], [812,375,574,369,true],
+  ]) {
+    await page.setViewportSize({width,height});
+    await checkLayout({kind:width > height ? 'landscape' : 'portrait'});
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height],[w,h],`windowed ${width}×${height}`);
+    if (saveRows !== undefined) await checkHorizontalTools(saveRows);
+    else assert.equal(await page.locator('.right-side #volume').isVisible(),volume);
+    assert.equal(await speed.getAttribute('aria-pressed'),'false');
+    await expectInput();
+  }
+  await dispatch('touchCancel');
   await screenshot('mobile-landscape', false);
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await page.locator('#fullscreen').tap();
     await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
     await checkLayout({ kind:'landscape', fullscreen:true });
+    assert.deepEqual(await page.locator('#screen').boundingBox(),windowed);
     await screenshot('mobile-landscape-fullscreen', false);
     await touch(2048,'touchStart');
     await expectInput(8);
@@ -1430,6 +1554,16 @@ try {
     await page.locator('#exit-fullscreen').tap();
     await waitForFullscreenExit();
   }
+  async function checkVerticalAudio(width) {
+    const image = await page.locator('#screen').boundingBox();
+    assert.deepEqual([image.width,image.height],[198,308]);
+    assert.ok(await page.locator('.right-side #sound').isVisible());
+    if (width === 540) {
+      for (const id of ['volume','speed-multiplier']) {
+        assert.ok(await page.locator(`.right-side #${id}`).isVisible(), id);
+      }
+    }
+  }
   for (const width of [480, 540]) {
     await page.setViewportSize({ width,height:320 });
     for (const [orientation, file] of [['horizontal', rom], ['vertical', verticalRom]]) {
@@ -1437,11 +1571,36 @@ try {
       await checkGameplayInViewport();
       await screenshot(`mobile-${width}x320-${orientation}`, false);
     }
+    await checkLayout({orientation:'vertical',kind:'landscape'});
+    await checkVerticalAudio(width);
+    if (width === 480) {
+      // The vertical cartridge stays loaded as browser chrome disappears.
+      await page.setViewportSize({width,height:280});
+      await checkLayout({orientation:'vertical',kind:'landscape',minStartGap:12});
+      const short = await page.locator('#screen').boundingBox();
+      assert.deepEqual([short.width,short.height],[180,280]);
+      if (await page.evaluate(() => document.fullscreenEnabled)) {
+        await page.locator('#fullscreen').tap();
+        await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
+        // Check each picture-width step as the side gutters narrow.
+        for (const [width,height,minStartGap] of [
+          [540,320,20], [480,294,12], [480,308,18], [480,320,20],
+          [480,322,20], [480,336,20], [480,350,18], [480,360,20],
+        ]) {
+          await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1});
+          await checkLayout({orientation:'vertical',kind:'landscape',fullscreen:true,minStartGap});
+          if (height === 320) await checkVerticalAudio(width);
+        }
+        const full = await page.locator('#screen').boundingBox();
+        assert.deepEqual([full.width,full.height],[225,350]);
+        await page.locator('#exit-fullscreen').tap();
+        await waitForFullscreenExit();
+      }
+    }
   }
   console.log('480×320 and 540×320 windowed gameplay fit the picture and all eleven touch controls in both orientations after selection');
 
   const compactInsets = {top:0,right:44,bottom:21,left:44};
-  const noInsets = {top:0,right:0,bottom:0,left:0};
   async function checkCompactPicture(orientation, insets, minSize = 140) {
     const {width, height} = await checkGameplayInViewport(insets);
     const longEdge = orientation === 'horizontal' ? width : height;
@@ -1452,7 +1611,7 @@ try {
   await page.setViewportSize({width:400,height:300});
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:compactInsets});
   await load(verticalRom, 'tap');
-  await checkLayout({orientation:'vertical',kind:'compact-landscape'});
+  await checkLayout({orientation:'vertical',kind:'landscape',insets:compactInsets});
   await checkCompactPicture('vertical', compactInsets);
   await screenshot('mobile-400x300-vertical-safe-area', false);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:noInsets});
@@ -1467,6 +1626,7 @@ try {
       await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
       for (const [orientation, file] of [['horizontal', rom], ['vertical', verticalRom]]) {
         await load(file);
+        if (!await page.locator('#fullscreen').isVisible()) await page.locator('#more').tap();
         await page.locator('#fullscreen').tap();
         await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
         await checkLayout({ orientation, kind:'landscape', fullscreen:true, insets });
@@ -1509,6 +1669,12 @@ try {
   }
   console.log('1024×768 landscape touch picture size and controller layout passed in both orientations');
 
+  // Compact the pads and gaps before moving save controls into More.
+  for (const [height,saveRows] of [[560,1],[580,1],[600,2]]) {
+    await checkPortraitFit('horizontal',390,height,378,243,{
+      insets:{top:47,bottom:34,left:0,right:0}, minStartGap:20, saveRows,
+    });
+  }
   await page.setViewportSize({ width:320,height:568 });
   const windowedInsets = {top:8,right:48,bottom:21,left:48};
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:windowedInsets});
@@ -1529,7 +1695,7 @@ try {
     await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets});
     await page.evaluate(() => window.scrollTo(0,0));
     await checkLayout({ orientation, kind:'portrait', insets });
-    assert.deepEqual(await page.locator('main').evaluate(main => {
+    assert.deepEqual(await page.locator('#game').evaluate(main => {
       const style = getComputedStyle(main);
       return [style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft];
     }), ['24px',`${inset}px`,'24px',`${inset}px`]);
@@ -1593,6 +1759,15 @@ try {
   await checkInViewport('#load-rom');
   assert.deepEqual(errors, []);
   console.log('375×812 and 320×568 portrait (including safe-area insets), 812×375 and 844×520 landscape, both cartridge orientations, fullscreen, touch inputs and mobile Help/Debug passed');
+  // Start with a fresh DevTools session so the fullscreen metrics overrides
+  // from the layout sweep cannot reappear on a navigation.
+  await page.close();
+  page = await mobile.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(base);
+  await load(rom);
+  await joystickChecks(page, await mobile.newCDPSession(page), expectInput, visibility);
+  assert.deepEqual(errors, []);
   await mobile.close();
   await romLibraryChecks(browser,base,errors);
   await saveStateChecks(browser,base,errors);

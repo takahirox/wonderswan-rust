@@ -124,7 +124,7 @@ export async function keypadChecks(browser, base, errors) {
     assert.ok(result.canvas.x >= result.frame.x-0.1 && result.canvas.right <= result.frame.right+0.1);
     assert.ok(result.canvas.y >= result.frame.y-0.1 && result.canvas.bottom <= result.frame.bottom+0.1,JSON.stringify(result));
     if (result.fullscreen) assert.equal(result.fullscreen,'game');
-    else assert.ok(result.controls.bottom <= result.frame.y,'toolbar precedes the screen');
+    else assert.ok(result.controls.y >= result.frame.bottom,'secondary settings follow touch gameplay');
     // Inspect composited screenshot pixels as well as the native canvas. This
     // catches missing/clockwise rotation, cropping, and smoothed corner markers.
     const png = await page.locator('#screen-presentation').screenshot();
