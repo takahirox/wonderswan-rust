@@ -340,6 +340,28 @@ async function checkLandscapePlay(session, point, dispatch) {
   const speed = page.locator('#hold-speed');
   const focus = () => page.evaluate(() => document.activeElement.id);
   const tap = id => page.locator('#' + id).tap();
+  const targetCode = async selector => {
+    const label = page.locator(selector + ' .state-code');
+    assert.ok(await label.isVisible(), selector);
+    assert.ok(await label.evaluate(span => {
+      const button = span.closest('button');
+      const bounds = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const text = range.getBoundingClientRect();
+      return text.left >= bounds.left + button.clientLeft && text.right <= bounds.right - button.clientLeft
+        && text.top >= bounds.top && text.bottom <= bounds.bottom && range.getClientRects().length === 1
+        && button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight;
+    }), selector + ' displays the complete destination inside the button');
+    return label.textContent();
+  };
+  const chooseTarget = async code => {
+    await tap('select-state');
+    const choice = page.locator('.state-choice').filter({hasText:code});
+    await choice.locator('.state-code').waitFor();
+    await choice.tap();
+    assert.equal(await targetCode('#select-state'),code);
+  };
   const resize = async (width, height, expected, left = 0, right = 0) => {
     const insets = {top:0,left,right,bottom:left || right ? 21 : 0};
     await session.send('Emulation.setDeviceMetricsOverride', {width,height,mobile:true,deviceScaleFactor:1,
@@ -350,6 +372,13 @@ async function checkLandscapePlay(session, point, dispatch) {
     assert.deepEqual([box.width,box.height],expected, `${width}×${height} maximizes the whole-edge picture`);
     return box;
   };
+  // Two three-row pads and their gap need 268px. Below that, stacking
+  // the right buttons can still beat wide side gutters, even at 480px.
+  await resize(480,267,[252,162]);
+  await resize(480,268,[280,180]);
+  for (const width of [479,480,481]) await resize(width,275,[280,180]);
+  await resize(480,276,[280,180]);
+  await resize(480,360,[378,243]);
   await resize(812,375,[574,369]);
   await resize(812,375,[546,351],44,0);
   await resize(812,375,[546,351],0,44);
@@ -370,10 +399,23 @@ async function checkLandscapePlay(session, point, dispatch) {
   await tap('save-state');
   await page.waitForFunction(() => document.querySelector('#state-status').textContent.includes('saved.'));
   const selected = await page.locator('#state-selection').textContent();
+  const first = await targetCode('#select-state');
   await tap('select-state');
+  await page.locator('.state-choice').waitFor();
   await tap('state-new');
   assert.ok(await page.locator('#load-state').isDisabled());
+  assert.match(await page.locator('#select-state').innerText(), /New state/);
+  await tap('save-state');
+  await page.waitForFunction(() => document.querySelector('#state-status').textContent.includes('saved.'));
+  const second = await targetCode('#select-state');
+  assert.notEqual(second,first);
+  await chooseTarget(first);
   assert.deepEqual(await picture(),wide);
+  await resize(667,375,[462,297]);
+  assert.equal(await targetCode('#select-state'),first);
+  await chooseTarget(second);
+  await resize(834,390,[602,387]); // Narrowest picker sharing its row with mute.
+  assert.equal(await targetCode('#select-state'),second);
 
   const compact = await resize(640,250,[350,225]);
   assert.equal(await page.locator('#save-state').isVisible(),false);
@@ -384,8 +426,8 @@ async function checkLandscapePlay(session, point, dispatch) {
   await tap('sound');
   await tap('sound');
   await page.locator('#speed-multiplier').selectOption('2');
-  await tap('select-state');
-  await page.locator('.state-choice').first().tap();
+  assert.equal(await targetCode('#select-state'),second);
+  await chooseTarget(first);
   assert.equal(await focus(),'select-state');
   assert.equal(await page.locator('#state-selection').textContent(),selected);
   await tap('load-state');
@@ -400,6 +442,12 @@ async function checkLandscapePlay(session, point, dispatch) {
   const normal = await resize(640,360,[448,288]);
   assert.ok(await page.locator('#save-state').isVisible());
   assert.equal(await page.locator('#select-state').isVisible(),false);
+  assert.equal(await targetCode('#save-state'),first);
+  await tap('more');
+  await chooseTarget(second);
+  await tap('menu-close');
+  assert.equal(await targetCode('#save-state'),second);
+  assert.deepEqual(await picture(),normal);
   assert.equal(await page.locator('#speed-multiplier').inputValue(),'2');
   await page.locator('#speed-multiplier').selectOption('3');
   const direction = await point('[data-button="16"]',1);

@@ -76,20 +76,25 @@ export function landscapeControls(game: HTMLElement, clearKeys: () => void) {
     // A keypad can use three 44px rows with overlapping columns, or three
     // separate columns with overlapping rows. Prefer the narrower footprint
     // whenever both pads fit. The picture alone gets the remaining space.
-    // 96 = two 44px columns plus gaps, 140 = three columns plus gaps.
-    // A narrow pad needs at least 132px plus room for the controls above.
-    const minimum = h >= (vertical ? 229 : 276) ? 96 : 140;
+    const minPadHeight = 3 * 44;
+    const pairHeight = Math.floor((h - 4) / 2); // one gap between the pads
+    // Vertical titles need space for two control rows above each pad.
+    const canNarrow = (vertical ? h - 97 : pairHeight) >= minPadHeight;
+    const minimum = canNarrow ? 96 : 140;
     const step = vertical ? 9 : 14;
     const units = Math.floor(Math.min((w - 2 * minimum) / step, h / (vertical ? 14 : 9)));
-    // On very short screens compare the side fit with using the lower
-    // corners for the pads (vertical) or the right hand group (horizontal).
-    const below = vertical && h < 229 && Math.floor((h - 96) / 14) > units;
-    const stacked = !vertical && w < 480 && Math.min((w - 140) / 14, (h - 100) / 9) >= units + 1;
-    const gutter = stacked ? 140 : below ? 96 : Math.floor((w - units * step) / 2);
+    // Compare whole-edge fits. Stacking the right controls below the image
+    // costs 100px of height but only needs one keypad gutter. Prefer a
+    // centered picture on ties and give spare width back to the keypads.
+    const below = vertical && !canNarrow && Math.floor((h - 96) / 14) > units;
+    const stackedUnits = Math.floor(Math.min((w - minimum) / 14, (h - 100) / 9));
+    const stacked = !vertical && stackedUnits > units;
+    const gutter = stacked ? Math.min(140, w - stackedUnits * step)
+      : below ? 96 : Math.floor((w - units * step) / 2);
     const narrow = !below && gutter < 140;
-    const widePad = vertical ? Math.min(108, h - 98) : Math.min(108, Math.floor((h - 4) / 2));
+    const widePad = Math.min(108, vertical ? h - 98 : pairHeight);
     // A pair of 134px pads also leaves one quick-action row at 320px.
-    const narrowPad = vertical ? Math.min(136, h - 97) : 134;
+    const narrowPad = vertical ? Math.min(136, h - 97) : Math.min(134, pairHeight);
     const pad = below ? 92 : narrow ? narrowPad : widePad;
     layout.classList.toggle("below", below);
     const side = Math.min(gutter - 4, 204);
@@ -104,7 +109,7 @@ export function landscapeControls(game: HTMLElement, clearKeys: () => void) {
     move(pause, overflow);
     move(find(".feedback"), menu);
     move(status, layout);
-    move(find("#exit-fullscreen"), stacked && w < 328 ? overflow : tools);
+    move(find("#exit-fullscreen"), stacked && w - gutter < 188 ? overflow : tools);
 
     // Count a 4px gap after each group. Keep both holds together on the
     // right, beside the multiplier when there's room for a single row.
@@ -139,7 +144,6 @@ export function landscapeControls(game: HTMLElement, clearKeys: () => void) {
     const picker = spare >= 92;
     const slider = spare >= 140;
     const audio = slider || (picker && side >= 112) || (quick && side >= 140);
-    layout.classList.toggle("compact-target", !picker || (audio && !slider));
     move(target, picker ? settings : overflow);
     move(states, quick ? left : overflow, quick ? y : null);
     move(mute, audio ? (picker ? settings : states) : overflow);
