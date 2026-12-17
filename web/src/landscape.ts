@@ -102,7 +102,8 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const units = Math.floor(Math.min((w - 2 * minimum) / step, h / (vertical ? 14 : 9)));
     const below = !portrait && vertical && !canNarrow && Math.floor((h - 96) / 14) > units;
     const stackedUnits = Math.floor(Math.min((w - minimum) / 14, (h - 100) / 9));
-    const stacked = !portrait && !vertical && stackedUnits > units;
+    const horizontalLandscape = !portrait && !vertical;
+    const stacked = horizontalLandscape && stackedUnits > units;
     const gutter = portrait ? Math.floor(w / 2)
       : stacked ? Math.min(140, w - stackedUnits * step)
       : below ? 96 : Math.floor((w - units * step) / 2);
@@ -113,13 +114,16 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const portraitActions = portrait && vertical && w >= minimum + alongsideWidth;
     // Use the full gutter before wrapping tools or putting START below A/B.
     const combinedWidth = 4 * 44 + 3 * 2;
-    const minSide = (portrait || vertical) && gutter >= combinedWidth ? combinedWidth
+    const buttonGap = horizontalLandscape ? 2 : 4;
+    const speedWidth = 76 + 2 * (44 + buttonGap);
+    const muteWidth = 44 + 2 * (44 + buttonGap);
+    const minSide = horizontalLandscape ? [combinedWidth, speedWidth, muteWidth].find(size => size <= gutter) ?? 0
+      : gutter >= combinedWidth ? combinedWidth
       : portraitActions ? Math.min(gutter, alongsideWidth)
       : vertical && gutter >= alongsideWidth ? alongsideWidth : 0;
     const side = Math.max(minSide, Math.min(gutter - 4, 204));
-    // In vertical landscape play, reclaim side margins and column gaps
-    // before switching to a taller pad as the picture grows.
-    const narrow = !below && (vertical && !portrait ? gutter < 3 * 44 : side < 136);
+    // Reclaim landscape margins and column gaps before using a taller pad.
+    const narrow = !below && (portrait ? side < 136 : gutter < 3 * 44);
     const width = stacked ? Math.min(204, w - gutter) : side;
     const actionWidth = portraitActions ? Math.max(width, alongsideWidth) : width;
     // More and fullscreen can share a row with both holds or mute and volume.
@@ -159,17 +163,31 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
       const picture = Math.floor(w / 14) * 9;
       height = Math.max(pads, actionsHeight, Math.min(352, h - picture));
     }
-    // Recover up to 12px per wide pad to keep a complete save row.
-    const pairHeight = Math.floor((height - 4) / 2);
-    const saveRows = height >= 292 ? 2 : height >= 244 ? 1 : 0;
-    let pad = below ? 92 : narrow ? Math.min(compactPad, vertical ? height - 97 : pairHeight)
-      : vertical ? Math.min(height - 98, height < 272 ? compactPad : 108)
-      : Math.min(108, pairHeight - saveRows * 24);
+    let leftGap = 4;
+    let pad: number;
+    if (vertical) {
+      pad = below ? 92 : narrow ? Math.min(compactPad, height - 97)
+        : Math.min(height - 98, height < 272 ? compactPad : 108);
+    } else {
+      // Fit whole save rows above the two pads. In landscape, try 2px
+      // gaps and the shortest safe pads before sending a row to More.
+      const shortest = portrait ? compactPad : minPad;
+      const saveRows = Math.min(2, Math.floor((height - 2 * shortest - buttonGap) / (44 + buttonGap)));
+      if (height < 2 * shortest + 4 + saveRows * 48) leftGap = buttonGap;
+      const pairHeight = height - leftGap - saveRows * (44 + leftGap);
+      pad = Math.min(narrow ? compactPad : 108, Math.floor(pairHeight / 2));
+    }
     // Prefer the lower START row in horizontal games when it fits.
     const alongside = stacked || ((vertical || height < 205) && actionWidth >= alongsideWidth);
-    const inlineMultiplier = width >= 172;
+    const inlineMultiplier = width >= speedWidth;
     const maxToolRows = inlineMultiplier ? 3 : 4;
-    if (vertical && !portrait) {
+    if (horizontalLandscape && !alongside) {
+      // Reserve A/B, START and their clearance. Keep at least two rows
+      // for More/fullscreen and the holds, even when audio cannot fit.
+      const room = height - 45 - 44 - clearance;
+      const rows = fitsCombined ? 2 : Math.max(2, Math.min(maxToolRows, Math.floor(room / compactRow)));
+      if (room < rows * toolRow) toolRow = compactRow;
+    } else if (vertical && !portrait) {
       // Only reduce START clearance to keep More and fullscreen on the
       // right when they cannot share a row with the holds.
       const gaps = alongside ? 1 : 2;
@@ -201,9 +219,10 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     // Budget the actual hit boxes first. Keep START below A/B, or inside
     // the right column beside A/B and clear of X on wide vertical layouts.
     const gap = toolRow - 44;
+    left.style.rowGap = `${leftGap}px`;
     right.style.rowGap = `${gap}px`;
     const available = stacked ? 100 : height - (vertical ? pad + gap : 0);
-    let spare = height - (vertical ? pad + 4 : 2 * pad + 8);
+    let spare = height - (vertical ? pad : 2 * pad + leftGap);
     // At least one hold row and a slightly staggered pair of face buttons.
     const free = available - toolRow - 45;
     // X follows the actions with a flex gap. When START sits between
@@ -212,7 +231,7 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const separate = vertical && !alongside && between < 12;
     if (alongside) clearance = Math.min(clearance, actionWidth - 136, vertical ? free + gap : 20);
     else if (vertical) clearance = separate ? 0 : Math.min(clearance, between);
-    else clearance = Math.min(20, free - 44 - 48); // START and More/fullscreen
+    else clearance = Math.min(20, free - 44 - toolRow); // START and More/fullscreen
     const startRow = alongside || separate ? 0 : 44 + clearance;
     const padGap = vertical && !separate ? clearance - gap : 0;
     const room = available - startRow - padGap - 44;
@@ -250,17 +269,18 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     }
 
     // Mute can share the More/fullscreen row even when the slider cannot.
-    const inlineAudio = !extra && !combined && !toolsLeft && fitsCombined;
-    tools.classList.toggle("compact", (combined || inlineAudio) && fitsCombined && width < 188);
+    const shareTools = !extra && !combined && !toolsLeft;
+    tools.classList.toggle("compact", fitsCombined ? (combined || shareTools) && width < 188
+      : shareTools && width >= muteWidth && width < 140);
     if (extra) move(audio, right, speed);
-    else if (inlineAudio) move(audio, tools, more);
-    else if (!combined && !toolsLeft && width >= 140) {
+    else if (shareTools && fitsCombined) move(audio, tools, more);
+    else if (shareTools && width >= muteWidth) {
       move(find("#sound"), tools, more);
       move(audio, overflow);
     } else move(audio, overflow);
 
-    const quick = spare >= 44;
-    move(target, spare >= 92 ? settings : overflow);
+    const quick = spare >= 44 + leftGap;
+    move(target, spare >= 2 * (44 + leftGap) ? settings : overflow);
     move(states, quick ? left : overflow, quick ? y : null);
     if (refocus && !document.querySelector("dialog[open]")) canvas.focus({ preventScroll: true });
     return true;
