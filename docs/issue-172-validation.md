@@ -14,9 +14,9 @@ new modes.
 | Viewport | Cartridge | Previous page | Previous fullscreen | New page and fullscreen | START gap |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 390×844 | Horizontal | 364×234 | 364×234 | 378×243 | 20 |
-| 390×844 | Vertical | 225×350 | 270×420 | 378×588 | 20 |
+| 390×844 | Vertical | 225×350 | 270×420 | 387×602 | 20 |
 | 375×812 | Horizontal | 350×225 | 350×225 | 364×234 | 20 |
-| 375×812 | Vertical | 216×336 | 252×392 | 360×560 | 20 |
+| 375×812 | Vertical | 216×336 | 252×392 | 369×574 | 20 |
 | 360×640 | Horizontal | 336×216 | 336×216 | 350×225 | 20 |
 | 360×640 | Vertical | 171×266 | 243×378 | 252×392 | 20 |
 | 844×390 | Horizontal | 364×234 | 602×387 | 602×387 | 20 |
@@ -54,14 +54,17 @@ measured at least 44×44 CSS pixels.
 | --- | ---: | ---: | ---: | ---: |
 | 360×600 | 216×336 | 225×350 | 250 | 20 |
 | 480×600 | 216×336 | 252×392 | 208 | 18 |
-| 580×700 | 243×378 | 288×448 | 252 | 21 |
-| 390×844 | 315×490 | 378×588 | 256 | 21 |
-| 375×812 | 288×448 | 360×560 | 252 | 21 |
+| 580×700 | 243×378 | 315×490 | 210 | 18 |
+| 390×844 | 315×490 | 387×602 | 242 | 21 |
+| 375×812 | 288×448 | 369×574 | 238 | 21 |
+| 600×900 | 414×644 | 441×686 | 214 | 18 |
+| 834×1112 | 549×854 | 585×910 | 202 | 18 |
 
 At 360×600, 2px gaps below the two tool rows preserve the previous
-fullscreen picture size. At 480×600 the holds share a row with More and
-fullscreen. Audio and the speed multiplier move into More. At 580×700
-and 390×844 a second row fits and all tools stay visible.
+fullscreen picture size. At 480×600, 580×700, 600×900 and 834×1112 the
+holds share a row with More and fullscreen. Audio and the speed multiplier
+move into More. At 375×812 and 390×844, shifting START horizontally away
+from the top X button leaves room for a second row and all tools stay visible.
 At 375×812, 2px horizontal gaps fit mute,
 a 45×44 volume slider, More and fullscreen in the 183px right column.
 
@@ -88,6 +91,11 @@ Vertical cartridges keep Y on the left and X on the right in
 
 ## Compact layouts
 
+- With a vertical game at 480×320, the 198×308 picture grew to 225×350
+  on entering fullscreen at 480×360. More and fullscreen stayed on the
+  right at every integer height in a separate windowed sweep. START
+  clearance was 20px at both endpoints and dipped to 18px at 350px high
+  when the narrower gutters required three full pad rows.
 - At 640×360 with a horizontal game, Save shows the destination code and
   More opens the picker. The volume slider remains on the right.
 - At 568×240, [horizontal games](images/issue-172-after-568-h-normal.png)

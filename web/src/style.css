@@ -773,6 +773,10 @@ main:has(#game[data-touch]) {
 #game[data-touch] .start.is-pressed { background: var(--accent); border-color: white; }
 #game[data-touch] .alongside .start { align-self: end; }
 [data-touch] .alongside .side-actions { max-width: 100%; flex-direction: row-reverse; }
+/* At least 182px wide. START clears the top X target horizontally and
+   the middle targets sit at least 23px below the top of the pad. */
+[data-touch] .offset-start .side-actions { align-self: start; }
+[data-touch] .offset-start .x-pad { align-self: end; }
 /* Reserve the extra width for START beside A/B without shifting either pad. */
 [data-touch] .wide-actions .side-actions {
   align-self: end;
@@ -794,6 +798,11 @@ main:has(#game[data-touch]) {
   width: 136px;
   grid-template-columns: repeat(3, 44px);
   grid-template-rows: 44px calc(var(--pad) - 88px) 44px;
+}
+#game[data-touch][data-orientation="vertical"] .fullscreen-layout:not(.portrait, .below, .narrow) .dpad {
+  width: min(136px, var(--gutter));
+  column-gap: 0;
+  justify-content: space-between;
 }
 #game[data-touch][data-orientation] .narrow .dpad {
   width: min(116px, 100%);
