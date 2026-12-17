@@ -1270,7 +1270,7 @@ try {
   async function checkVerticalPhone(fullscreen = false) {
     await checkLayout({ orientation:'vertical', kind:'portrait', fullscreen });
     const image = await page.locator('#screen').boundingBox();
-    assert.deepEqual([image.width,image.height], [360,560], '375×812 keeps the vertical picture');
+    assert.deepEqual([image.width,image.height], [369,574], '375×812 fits the largest vertical picture');
     for (const id of ['sound','volume','more',fullscreen ? 'exit-fullscreen' : 'fullscreen']) {
       assert.ok(await page.locator(`.right-side .side-tools #${id}`).isVisible(), `${id} fits the 375×812 tool row`);
     }
@@ -1281,8 +1281,10 @@ try {
   // ten direct tools above the keypads on a tall phone.
   const noInsets = {top:0,right:0,bottom:0,left:0};
   for (const [width,height,minWidth,minHeight,options] of [
-    [360,600,225,350,{visible:20}], [375,600,252,392], [480,600,252,392], [580,700,288,448],
-    [390,844,369,574,{visible:21}],
+    [360,600,225,350,{visible:20}], [375,600,252,392], [480,600,252,392], [580,700,315,490],
+    [390,844,387,602,{visible:21}],
+    // Larger pictures still take priority over a second row of tools.
+    [600,900,441,686], [834,1112,585,910],
     // Each 183px half can fit four compact targets in a single row.
     [390,660,261,406,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:20}],
     [320,568,180,280,{insets:{top:24,bottom:24,left:12,right:12},minStartGap:12}],
@@ -1520,6 +1522,25 @@ try {
       await load(file, 'tap');
       await checkGameplayInViewport();
       await screenshot(`mobile-${width}x320-${orientation}`, false);
+    }
+    if (width === 480) {
+      // The vertical cartridge stays loaded as browser chrome disappears.
+      await checkLayout({orientation:'vertical',kind:'landscape'});
+      const image = await page.locator('#screen').boundingBox();
+      assert.deepEqual([image.width,image.height],[198,308]);
+      if (await page.evaluate(() => document.fullscreenEnabled)) {
+        await page.locator('#fullscreen').tap();
+        await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
+        // Check each picture-width step as the side gutters narrow.
+        for (const [height,minStartGap] of [[322,20],[336,20],[350,18],[360,20]]) {
+          await cdp.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1});
+          await checkLayout({orientation:'vertical',kind:'landscape',fullscreen:true,minStartGap});
+        }
+        const full = await page.locator('#screen').boundingBox();
+        assert.deepEqual([full.width,full.height],[225,350]);
+        await page.locator('#exit-fullscreen').tap();
+        await waitForFullscreenExit();
+      }
     }
   }
   console.log('480×320 and 540×320 windowed gameplay fit the picture and all eleven touch controls in both orientations after selection');

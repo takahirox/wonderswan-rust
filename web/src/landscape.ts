@@ -116,31 +116,31 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const minSide = portrait && gutter >= combinedWidth ? combinedWidth
       : portraitActions ? Math.min(gutter, alongsideWidth) : 0;
     const side = Math.max(minSide, Math.min(gutter - 4, 204));
-    const narrow = !below && side < 136;
+    // In vertical landscape play, reclaim side margins and column gaps
+    // before switching to a taller pad as the picture grows.
+    const narrow = !below && (vertical && !portrait ? gutter < 3 * 44 : side < 136);
     const width = stacked ? Math.min(204, w - gutter) : side;
     const actionWidth = portraitActions ? Math.max(width, alongsideWidth) : width;
     // More and fullscreen can share a row with both holds or mute and volume.
     const fitsCombined = width >= combinedWidth;
+    // Overlapping pad columns need three full rows. Otherwise the
+    // middle buttons can sit between the top and bottom targets.
+    const minPad = narrow ? 3 * 44 : 2 * 44 + 2;
+    const compactRow = 44 + 2;
     let height = Math.min(h, 480);
     let compactPad = narrow ? 134 : 96;
     let toolRow = 48;
     let clearance = 20;
     if (portraitActions) {
-      // Overlapping pad columns need three full rows. Otherwise the
-      // middle buttons can sit between the top and bottom targets.
-      const minPad = narrow ? 3 * 44 : 2 * 44 + 2;
       const gameplay = minPad + 44 + 2;
-      const compactRow = 44 + 2;
-      // With a combined row, restore the second row below a 2× picture.
-      // When both rows are essential, allow 12px of START clearance, then
-      // put spare pixels from the whole-edge picture fit back into the gap.
+      // Reserve only essential rows before fitting the picture at any scale.
       const twoRows = gameplay + 2 * compactRow;
-      const reserve = fitsCombined
-        ? Math.max(gameplay + clearance + compactRow, Math.min(h - 2 * 224, twoRows + clearance))
-        : twoRows + 12;
+      const reserve = fitsCombined ? gameplay + clearance + compactRow : twoRows + 12;
       const picture = Math.floor(Math.min(w / 9, (h - reserve) / 14)) * 14;
       height = Math.min(352, h - picture);
-      const rows = fitsCombined && height < twoRows + clearance ? 1 : 2;
+      // On wide halves we can offset START from X horizontally, leaving
+      // just 10px between the A/B and pad rows to keep direct audio.
+      const rows = fitsCombined && height < twoRows + 10 ? 1 : 2;
       clearance = Math.min(clearance, height - gameplay - rows * compactRow);
       // Restore 4px gaps before sharing any surplus between the pad and A/B.
       const room = height - gameplay - clearance;
@@ -160,9 +160,24 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     // Recover up to 12px per wide pad to keep a complete save row.
     const pairHeight = Math.floor((height - 4) / 2);
     const saveRows = height >= 292 ? 2 : height >= 244 ? 1 : 0;
-    const pad = below ? 92 : narrow ? Math.min(compactPad, vertical ? height - 97 : pairHeight)
+    let pad = below ? 92 : narrow ? Math.min(compactPad, vertical ? height - 97 : pairHeight)
       : vertical ? Math.min(height - 98, height < 272 ? compactPad : 108)
       : Math.min(108, pairHeight - saveRows * 24);
+    // Prefer the lower START row in horizontal games when it fits.
+    const alongside = stacked || ((vertical || height < 205) && actionWidth >= alongsideWidth);
+    if (vertical && !portrait && !fitsCombined) {
+      // Try compact pad and tool spacing before moving More and fullscreen
+      // left. A separate START row needs clearance above and below.
+      const gaps = alongside ? 1 : 2;
+      const remaining = height - 45 - (alongside ? 0 : 44);
+      const maxGap = Math.floor((remaining - minPad - 2 * compactRow) / gaps);
+      if (maxGap >= 16) {
+        clearance = Math.min(clearance, maxGap);
+        const room = remaining - gaps * clearance;
+        if (room < minPad + 2 * toolRow) toolRow = compactRow;
+        pad = Math.min(pad, room - 2 * toolRow);
+      }
+    }
     layout.classList.toggle("portrait", portrait);
     layout.classList.toggle("wide-actions", actionWidth > width);
     layout.classList.toggle("below", below);
@@ -182,8 +197,6 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     right.style.rowGap = `${gap}px`;
     const available = stacked ? 100 : height - (vertical ? pad + gap : 0);
     let spare = height - (vertical ? pad + 4 : 2 * pad + 8);
-    // Prefer the lower row in horizontal games when it fits.
-    const alongside = stacked || ((vertical || height < 205) && actionWidth >= alongsideWidth);
     // At least one hold row and a slightly staggered pair of face buttons.
     const free = available - toolRow - 45;
     // X follows the actions with a flex gap. When START sits between
@@ -191,7 +204,7 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const between = Math.floor((free - 44 + gap) / 2);
     const separate = vertical && !alongside && between < 12;
     if (alongside) clearance = Math.min(clearance, actionWidth - 136, vertical ? free + gap : 20);
-    else if (vertical) clearance = separate ? 0 : Math.min(20, between);
+    else if (vertical) clearance = separate ? 0 : Math.min(clearance, between);
     else clearance = Math.min(20, free - 44 - 48); // START and More/fullscreen
     const startRow = alongside || separate ? 0 : 44 + clearance;
     const padGap = vertical && !separate ? clearance - gap : 0;
@@ -202,8 +215,10 @@ export function touchControls(game: HTMLElement, clearKeys: () => void) {
     const toolRows = Math.min(inlineMultiplier ? 3 : 4, Math.floor((room - 1) / toolRow));
     const offset = Math.min(24, room - toolRows * toolRow);
     let extra = toolRows - 1; // always reserve both hold buttons
+    const offsetStart = portraitActions && fitsCombined && clearance < 20;
+    layout.classList.toggle("offset-start", offsetStart);
     layout.classList.toggle("alongside", alongside);
-    layout.style.setProperty("--clearance", `${clearance}px`);
+    layout.style.setProperty("--clearance", `${offsetStart ? 20 : clearance}px`);
     layout.style.setProperty("--pad-gap", `${padGap}px`);
     layout.style.setProperty("--offset", `${offset}px`);
     if (separate) {
