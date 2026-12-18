@@ -297,6 +297,10 @@ try {
   console.log('Mixed Wasm rejected, complete update waited, and the new release preserved ROMs, saves, states and sibling cache.');
 
   // Reopen the updated app shell offline at a standalone phone's viewport.
+  await page.locator('#settings').click();
+  await page.locator('#x-input').selectOption('fixed');
+  await page.locator('#y-input').selectOption('floating');
+  await page.locator('#help-close').click();
   await context.setOffline(true);
   await page.close();
   page = await context.newPage();
@@ -313,6 +317,8 @@ try {
     assert.ok(await page.locator('.left-side #select-state').isVisible());
     assert.ok(await page.locator('.right-side #volume').isVisible());
     assert.ok(await page.locator('.right-side #hold-speed').isVisible());
+    assert.ok(await page.locator('.x-pad[data-input="fixed"] .joystick').isVisible());
+    assert.ok(await page.locator('.y-pad[data-input="floating"] .joystick').isVisible());
   }
   console.log('Updated offline app shell retained the cartridge and touch layout through phone rotation.');
 } finally {
