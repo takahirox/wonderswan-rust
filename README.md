@@ -141,8 +141,8 @@ beside it in landscape, both in the browser and in fullscreen. Scroll below
 the game in the browser for **Cartridge**, **Console**, **Reset**, **Display**
 and **Help**. Horizontal games put Y above X on the left. Vertical games put
 Y at the lower left and X at the lower right. Look for the dark **Start** button
-separated from A/B. Compact layouts can shift some buttons to keep both
-keypads and the speed controls within reach.
+separated from A/B. [Compact layouts](docs/issue-172-validation.md) can shift
+some buttons to keep both keypads and the speed controls within reach.
 
 Open **Help → Controls → Directional input** or **More** to set **X Keypad**
 and **Y Keypad** independently, including during fullscreen play.
@@ -351,9 +351,10 @@ reset/modal/visibility races, and execution errors. Dialog focus/Escape,
 conditional resume, Debug Mode, fullscreen and API failures, and initialization
 retry remain covered. Layout checks cover desktop, 375×812 portrait, 320×568
 with simulated safe areas, and 812×375 landscape with both game orientations.
-[Touch control checks](docs/issue-174-validation.md) exercise rotation, picture
-bounds, safe areas, Start clearance, overflow controls and independent touch
-holds in the browser and fullscreen.
+[Touch layout checks](docs/issue-172-validation.md) exercise rotation, picture
+bounds, safe areas, Start clearance and overflow controls in the browser and
+fullscreen. [Joystick checks](docs/issue-174-validation.md) cover independent
+X and Y settings, simultaneous touches and release.
 Both keypads and A/B/Start are observed through CPU-produced bit tiles, including
 combined presses. Rewind checks compare historical screens and stereo samples,
 exercise eviction and failed native writes, and reopen recent play independently
