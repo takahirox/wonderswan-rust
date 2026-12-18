@@ -144,6 +144,15 @@ Y at the lower left and X at the lower right. Look for the dark **Start** button
 separated from A/B. [Compact layouts](docs/issue-172-validation.md) can shift
 some buttons to keep both keypads and the speed controls within reach.
 
+Open **Help → Controls → Directional input** or **More** to set **X Keypad**
+and **Y Keypad** independently, including during fullscreen play.
+Both start as **D-pad**. On a **Fixed joystick**, touch a direction relative
+to the center of the ring. On a **Floating joystick**, touch anywhere in the
+marked X or Y area to set the center, then slide. Keep sliding to change
+direction, return to the center to stop, or lift your thumb to release.
+Each stick supports eight directions at the game's normal movement speed.
+The browser remembers the two settings across games when storage is available.
+
 In Help, **Orientation** defaults to **Auto (ROM header)**. Choose
 **Horizontal** for 224×144 or **Vertical** for a 144×224 picture rotated 90°
 counterclockwise. The picture and touch controls update together without
@@ -151,7 +160,7 @@ restarting. The browser remembers the choice for the ROM contents, even if the
 file is renamed. Choose Auto to clear a cartridge’s override. Turning the phone
 changes the layout to fit the viewport while keeping the game orientation.
 
-The keypads retain their hardware labels. From the top, clockwise, each keypad
+The D-pads retain their hardware labels. From the top, clockwise, each keypad
 reads 1, 2, 3, 4 in Horizontal and 2, 3, 4, 1 in Vertical. X1/X2/X3/X4 use
 Up/Right/Down/Left (or W/D/S/A) in both orientations. Y1/Y2/Y3/Y4 use I/L/K/J.
 Keyboard and multiple touch presses combine. Releasing one source retains the
@@ -322,6 +331,7 @@ In a second terminal, from `web`:
 
 ```sh
 npx playwright install chromium
+node --experimental-strip-types --test scripts/joystick.test.mjs
 npm run test:browser
 npm run test:compat
 npm run test:pwa
@@ -342,8 +352,9 @@ conditional resume, Debug Mode, fullscreen and API failures, and initialization
 retry remain covered. Layout checks cover desktop, 375×812 portrait, 320×568
 with simulated safe areas, and 812×375 landscape with both game orientations.
 [Touch layout checks](docs/issue-172-validation.md) exercise rotation, picture
-bounds, safe areas, Start clearance, overflow controls and independent touch
-holds in the browser and fullscreen.
+bounds, safe areas, Start clearance and overflow controls in the browser and
+fullscreen. [Joystick checks](docs/issue-174-validation.md) cover independent
+X and Y settings, simultaneous touches and release.
 Both keypads and A/B/Start are observed through CPU-produced bit tiles, including
 combined presses. Rewind checks compare historical screens and stereo samples,
 exercise eviction and failed native writes, and reopen recent play independently

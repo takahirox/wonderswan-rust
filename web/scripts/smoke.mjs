@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { romLibraryChecks } from './rom-library.mjs';
 import { saveStateChecks } from './save-states.mjs';
 import { installPlayerClock } from './player-clock.mjs';
+import { joystickChecks } from './joystick.mjs';
 
 const base = process.env.WS_PREVIEW_URL ?? 'http://127.0.0.1:4173/wonderswan-rust/';
 const rom = fileURLToPath(new URL('../../fixtures/generated/keypad-horizontal.ws', import.meta.url));
@@ -1074,6 +1075,11 @@ try {
   await checkLayout({ kind:'portrait' });
   assert.equal(await page.locator('#touch-controls .dpad:visible').count(), 2);
   await screenshot('mobile-empty');
+  await page.locator('#more').tap();
+  await page.locator('#x-input').selectOption('fixed');
+  assert.equal(await page.locator('.x-pad .joystick').getAttribute('aria-disabled'), 'true');
+  await page.locator('#x-input').selectOption('dpad');
+  await page.locator('#menu-close').tap();
   assert.equal(await page.getByRole('slider',{name:'Volume',exact:true}).inputValue(),'70');
   const mobileMute = page.getByRole('button', { name:'Mute', exact:true });
   await mobileMute.tap();
@@ -1753,6 +1759,15 @@ try {
   await checkInViewport('#load-rom');
   assert.deepEqual(errors, []);
   console.log('375×812 and 320×568 portrait (including safe-area insets), 812×375 and 844×520 landscape, both cartridge orientations, fullscreen, touch inputs and mobile Help/Debug passed');
+  // Start with a fresh DevTools session so the fullscreen metrics overrides
+  // from the layout sweep cannot reappear on a navigation.
+  await page.close();
+  page = await mobile.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(base);
+  await load(rom);
+  await joystickChecks(page, await mobile.newCDPSession(page), expectInput, visibility);
+  assert.deepEqual(errors, []);
   await mobile.close();
   await romLibraryChecks(browser,base,errors);
   await saveStateChecks(browser,base,errors);
