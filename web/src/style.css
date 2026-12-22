@@ -66,6 +66,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .primary:hover:enabled, .primary:active:enabled { color: #fff; background: #1b4d40; }
 
 #player {
+  --brand-gap: 12px;
   display: grid;
   grid-template:
     "brand    brand" auto
@@ -84,7 +85,6 @@ a { color: var(--accent); text-underline-offset: 3px; }
   justify-content: space-between;
   align-items: center;
   gap: 0 12px;
-  margin-bottom: 12px;
 }
 .brand h1 { font-size: clamp(20px, 3vw, 25px); letter-spacing: -.035em; line-height: 1.2; }
 .brand nav { display: flex; align-items: center; gap: 4px; }
@@ -99,6 +99,20 @@ a { color: var(--accent); text-underline-offset: 3px; }
 #settings:hover:enabled { background: var(--accent-tint); }
 
 #game { grid-area: game; min-width: 0; }
+/* Include the gaps between controls, but leave scrolling to the browser
+   except on controls that capture a gesture. */
+#game, #controls, .brand .state-controls {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* More, save states and feedback can move inside the fullscreen player. */
+:is(#game, #controls, .brand .state-controls)
+  :is(dialog, [role="status"], [role="alert"], input, textarea, select, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
 .fullscreen-viewport, .fullscreen-layout { display: contents; }
 #game, .screen-frame {
   scroll-margin-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
@@ -184,10 +198,17 @@ canvas {
   align-items: center;
   gap: 6px;
 }
-.toolbar { grid-area: toolbar; position: relative; gap: 8px 12px; margin-bottom: 24px; }
+.toolbar {
+  grid-area: toolbar;
+  position: relative;
+  gap: 8px 12px;
+  /* Protect both gaps between the save controls, toolbar and picture. */
+  --picture-gap: 24px;
+  padding-block: var(--brand-gap) var(--picture-gap);
+}
 #speed-controls { display: flex; align-items: center; gap: 4px; flex: none; }
 #speed-multiplier { min-width: 44px; padding-inline: 4px; }
-#speed-controls button { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+#speed-controls button { touch-action: none; }
 #speed-controls button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
 #hold-speed:not([data-slow]) .speed-slow, #hold-speed[data-slow] .speed-fast { display: none; }
 .state-controls, .state-picker-actions, .state-delete-confirmation { display: flex; align-items: center; gap: 4px; }
@@ -218,7 +239,7 @@ canvas {
 #fullscreen { -webkit-tap-highlight-color: transparent; }
 #fullscreen-status {
   position: absolute;
-  inset-block-start: 100%;
+  inset-block-start: calc(100% - var(--picture-gap));
   margin-top: 2px;
   color: #805511;
   font-size: 13px;
@@ -232,8 +253,6 @@ canvas {
 #touch-controls { display: none; }
 #touch-controls [data-button] {
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
   min-width: 44px;
   min-height: 44px;
   padding: 4px;
@@ -259,9 +278,6 @@ canvas {
   container-type: size;
   overflow: hidden;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
   background: #2f3637;
   box-shadow: inset 0 0 0 1px #9cadaa;
   border-radius: 14px;
@@ -503,7 +519,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 @media (max-width: 700px) {
   :root { --page-gutter: 12px; }
   main { padding-top: max(8px, env(safe-area-inset-top)); }
-  .brand { margin-bottom: 8px; }
+  #player { --brand-gap: 8px; }
   .cartridge {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -685,7 +701,6 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
   background: var(--screen);
   color: var(--surface);
   text-align: center;
-  pointer-events: none;
 }
 #game:is(:fullscreen, [data-touch]) .fullscreen-viewport {
   display: block;
@@ -726,7 +741,8 @@ main:has(#game[data-touch]) {
 #player:has([data-touch]) .cartridge-area > #cartridge-notice { width: auto; max-width: 360px; }
 #game[data-touch]:not(:fullscreen) #empty-state .desktop-hint,
 #game:not([data-touch]) .touch-hint, #game:fullscreen .touch-hint { display: none; }
-#player:has([data-touch]) .toolbar { margin-block: 16px 24px; }
+#player:has([data-touch]) .brand { margin-bottom: var(--brand-gap); }
+#player:has([data-touch]) .toolbar { --picture-gap: 0px; padding-top: 0; margin-block: 16px 24px; }
 #game[data-touch][data-orientation] {
   height: 100dvh;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -935,7 +951,6 @@ main:has(#game[data-touch]) {
   position: absolute;
   top: 4px;
   justify-self: center;
-  pointer-events: none;
   max-width: 80%;
   padding: 4px 8px;
   border-radius: 4px;
@@ -943,6 +958,13 @@ main:has(#game[data-touch]) {
   background: #121719eb;
   z-index: 1;
 }
+/* Keep selectable errors clear of the thumb controls. Save confirmations
+   and faded errors should still let gestures through. */
+.fullscreen-layout > :is(#fullscreen-status, #state-status[data-error]) {
+  grid-area: screen;
+  overflow-wrap: anywhere;
+}
+:is(.fullscreen-management, .fullscreen-layout) > #state-status:not([data-error]) { pointer-events: none; }
 #player:has(#state-status[data-error], .feedback p:not(:empty, .visually-hidden), #cartridge-notice:not([hidden])) #more::after {
   content: "!" / "";
   position: absolute;
@@ -957,6 +979,6 @@ main:has(#game[data-touch]) {
 :is(.fullscreen-layout, #play-menu) > #fullscreen-status,
 .fullscreen-layout > #state-status[data-error] { animation: fade-status 3s forwards; }
 @keyframes fade-status {
-  90% { opacity: 1; }
-  100% { opacity: 0; }
+  90% { opacity: 1; pointer-events: auto; }
+  100% { opacity: 0; pointer-events: none; }
 }

@@ -649,10 +649,56 @@ async function touchChecks(page, horizontal, vertical) {
   }
 }
 
+// A short slide can still synthesize a click on release, even after a long hold.
+async function checkTouchSlide(page, session, from, to, start = 'edge') {
+  const activity = () => page.evaluate(() => [window.stateReads, window.stateWrites]);
+  const before = await activity();
+  const dispatch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints });
+  const a = await page.locator(from).boundingBox();
+  const b = await page.locator(to).boundingBox();
+  const dx = a.x < b.x ? 7 : -7;
+  const edge = dx > 0 ? a.x + a.width : a.x;
+  const next = dx > 0 ? b.x : b.x + b.width;
+  const x = start === 'gap' ? (edge + next) / 2 : edge - Math.sign(dx);
+  const y = b.y + b.height / 2;
+  const hit = x => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button, canvas')?.id, { x, y });
+  assert.equal(await hit(x), start === 'gap' ? undefined : from.slice(1));
+  assert.equal(await hit(x + dx), to.slice(1));
+  await dispatch('touchStart', { id: 1, x, y });
+  await page.waitForTimeout(850);
+  await dispatch('touchMove', { id: 1, x: x + dx, y });
+  await dispatch('touchEnd');
+  await stateIdle(page);
+  assert.deepEqual(await activity(), before, `${start} slide from ${from} to ${to} must not load or save`);
+}
+
+async function touchSlideChecks(page, rom, session) {
+  await page.locator('#save-state').tap();
+  await status(page, '#state-status', 'Save state saved.');
+  const scope = `${saveSlot(rom)}:crystal`;
+  const initial = await history(page, 'list', scope);
+  assert.equal(initial.length, 1);
+  await page.evaluate(() => { window.stateNow += 1000; });
+  for (const start of ['gap', 'edge']) {
+    await checkTouchSlide(page, session, '#load-state', '#save-state', start);
+    await checkTouchSlide(page, session, '#save-state', '#load-state', start);
+    await checkTouchSlide(page, session, '#more', '#fullscreen', start);
+    assert.equal(await page.evaluate(() => !!document.fullscreenElement), false);
+  }
+  await checkTouchSlide(page, session, '#fullscreen', '#more', 'gap');
+  assert.equal(await page.locator('#play-menu').isVisible(), false);
+  assert.deepEqual(await history(page, 'list', scope), initial, 'slides must not overwrite the selected save');
+
+  await page.locator('#load-state').press('Enter');
+  await status(page, '#state-status', 'Save state loaded.');
+}
+
 async function fullscreenTouchChecks(page, rom) {
   const targets = page.locator('#screen, #touch-controls button');
   const geometry = () => targets.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
   await localRom(page, rom);
+  const session = await page.context().newCDPSession(page);
+  await touchSlideChecks(page, rom, session);
   await page.locator('#fullscreen').tap();
   await page.waitForFunction(() => document.fullscreenElement?.id === 'game', undefined, { polling: 30 });
   await picker(page, true);
@@ -684,12 +730,12 @@ async function fullscreenTouchChecks(page, rom) {
   assert.equal(await page.evaluate(() => window.gameplayPointerDown), 1);
 
   // A failed write remains actionable after rotation and after the toast fades.
-  const session = await page.context().newCDPSession(page);
   await session.send('Emulation.setDeviceMetricsOverride', {width:844,height:390,mobile:true,deviceScaleFactor:1});
   // More is available in both orientations. Wait for the resized image.
   await page.waitForFunction(() => document.querySelector('#screen').getBoundingClientRect().width === 602,
     undefined, { polling: 30 });
   const landscape = await geometry();
+  await checkTouchSlide(page, session, '#screen', '#load-state');
   await page.locator('#more').tap();
   await status(page, '#play-menu #state-status', 'Could not save state.');
   await page.locator('#menu-close').tap();

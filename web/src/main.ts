@@ -40,6 +40,43 @@ const exitFullscreenButton = element<HTMLButtonElement>("exit-fullscreen");
 const retryButton = element<HTMLButtonElement>("retry");
 const touchButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-button]")];
 
+// Controls move between the toolbar, game and dialogs as the viewport changes.
+function isGameplaySurface(target: Element | null) {
+  return !!target?.closest("#game, #controls, .brand .state-controls")
+    && !target.closest('dialog, [role="status"], [role="alert"], input, textarea, select, [contenteditable]');
+}
+
+for (const type of ["selectstart", "dragstart", "contextmenu"]) {
+  player.addEventListener(type, event => {
+    const target = event.target instanceof Element ? event.target : (event.target as Node).parentElement;
+    if (isGameplaySurface(target)) event.preventDefault();
+  });
+}
+
+// Chromium can direct a tap to a nearby button on release. Use the physical
+// hits at both ends since the touch target stays fixed throughout a slide.
+const gameplayTouches = new Map<number, Element | null>();
+player.addEventListener("touchstart", event => {
+  for (const touch of event.changedTouches) {
+    const hit = document.elementFromPoint(touch.clientX, touch.clientY);
+    if (hit && isGameplaySurface(hit)) {
+      gameplayTouches.set(touch.identifier, hit.closest("button, label, canvas, .joystick"));
+    }
+  }
+}, { passive: true });
+for (const type of ["touchend", "touchcancel"] as const) {
+  player.addEventListener(type, event => {
+    for (const touch of event.changedTouches) {
+      const origin = gameplayTouches.get(touch.identifier);
+      gameplayTouches.delete(touch.identifier);
+      if (origin === undefined || type === "touchcancel" || !event.cancelable) continue;
+      // Cancel only the generated tap for gap starts and releases outside
+      // the original control, leaving scrolling and pointer capture alone.
+      if (!origin?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) event.preventDefault();
+    }
+  });
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -560,6 +597,14 @@ async function main() {
     sound.setMuted(!sound.muted);
     if (!sound.muted) sound.unlock();
   });
+  // A native range can change on touchstart, before the tap guard on touchend.
+  volume.addEventListener("touchstart", event => {
+    for (const touch of event.changedTouches) {
+      if (isGameplaySurface(document.elementFromPoint(touch.clientX, touch.clientY))) {
+        event.preventDefault();
+      }
+    }
+  }, { passive: false });
   volume.addEventListener("input", () => {
     sound.setVolume(Number(volume.value));
     // Raising the level does not override an explicit mute preference.
@@ -837,15 +882,22 @@ async function main() {
       canvas.focus({ preventScroll: true });
     }
   });
-  rewindButton.addEventListener("pointerdown", event => {
-    if (rewindButton.disabled || !canFocusGame() || event.button !== 0) return;
+  function beginTouch(event: PointerEvent, target: HTMLElement) {
+    if (target === rewindButton ? rewindButton.disabled : !running || rewind.active) return false;
+    if (!canFocusGame() || event.button !== 0) return false;
     event.preventDefault();
-    canvas.focus({ preventScroll: true });
-    rewindButton.setPointerCapture(event.pointerId);
+    // Chromium can redirect touches in narrow gaps to a nearby control.
+    // Check only the initial contact so captured drags can leave the target.
+    if (event.pointerType === "touch" && !target.contains(document.elementFromPoint(event.clientX, event.clientY))) return false;
+    if (target !== speedButton || document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    return true;
+  }
+  rewindButton.addEventListener("pointerdown", event => {
+    if (!beginTouch(event, rewindButton)) return;
     rewindPointers.add(event.pointerId);
     updateRewind();
   });
-  rewindButton.addEventListener("contextmenu", event => event.preventDefault());
   rewindButton.addEventListener("pointerup", event => {
     if (rewindPointers.delete(event.pointerId)) updateRewind();
   });
@@ -855,14 +907,10 @@ async function main() {
     });
   }
   speedButton.addEventListener("pointerdown", event => {
-    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return;
-    event.preventDefault();
-    if (document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
-    speedButton.setPointerCapture(event.pointerId);
+    if (!beginTouch(event, speedButton)) return;
     speedPointers.add(event.pointerId);
     updateSpeed();
   });
-  speedButton.addEventListener("contextmenu", event => event.preventDefault());
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
     speedButton.addEventListener(type, event => {
       if (speedPointers.delete(event.pointerId)) updateSpeed();
@@ -931,13 +979,6 @@ async function main() {
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
-  function beginTouch(event: PointerEvent, target: HTMLElement) {
-    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return false;
-    event.preventDefault();
-    canvas.focus({ preventScroll: true });
-    target.setPointerCapture(event.pointerId);
-    return true;
-  }
   for (const button of touchButtons) {
     button.addEventListener("pointerdown", (event) => {
       if (!beginTouch(event, button)) return;
