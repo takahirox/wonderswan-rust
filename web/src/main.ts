@@ -40,6 +40,17 @@ const exitFullscreenButton = element<HTMLButtonElement>("exit-fullscreen");
 const retryButton = element<HTMLButtonElement>("retry");
 const touchButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-button]")];
 
+// Controls move between the toolbar, game and dialogs as the viewport changes.
+for (const type of ["selectstart", "dragstart", "contextmenu"]) {
+  player.addEventListener(type, event => {
+    const target = event.target instanceof Element ? event.target : (event.target as Node).parentElement;
+    if (target?.closest("#game, #controls, .brand .state-controls")
+      && !target.closest('dialog, [role="status"], [role="alert"], input, textarea, select, [contenteditable]')) {
+      event.preventDefault();
+    }
+  });
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -845,7 +856,6 @@ async function main() {
     rewindPointers.add(event.pointerId);
     updateRewind();
   });
-  rewindButton.addEventListener("contextmenu", event => event.preventDefault());
   rewindButton.addEventListener("pointerup", event => {
     if (rewindPointers.delete(event.pointerId)) updateRewind();
   });
@@ -862,7 +872,6 @@ async function main() {
     speedPointers.add(event.pointerId);
     updateSpeed();
   });
-  speedButton.addEventListener("contextmenu", event => event.preventDefault());
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
     speedButton.addEventListener(type, event => {
       if (speedPointers.delete(event.pointerId)) updateSpeed();

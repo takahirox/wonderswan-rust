@@ -314,6 +314,24 @@ async function checkHorizontalTools(saveRows) {
   }
   assert.equal(await page.locator('.left-side #select-state').isVisible(),saveRows === 2);
 }
+// Exercise the live DOM after the player moves controls into and out of dialogs.
+async function checkNativeGestures(gameplay, native) {
+  await page.evaluate(({gameplay, native}) => {
+    for (const selector of [...gameplay, ...native]) {
+      const target = document.querySelector(selector);
+      if (!target) throw Error(`Missing ${selector}`);
+      const protectedArea = gameplay.includes(selector);
+      if ((getComputedStyle(target).userSelect === 'none') !== protectedArea) {
+        throw Error(`Unexpected selection policy on ${selector}`);
+      }
+      for (const type of ['selectstart', 'dragstart', 'contextmenu']) {
+        const event = new Event(type, {bubbles:true, cancelable:true});
+        target.dispatchEvent(event);
+        if (event.defaultPrevented !== protectedArea) throw Error(`Unexpected ${type} on ${selector}`);
+      }
+    }
+  }, {gameplay, native});
+}
 async function checkLandscapePlay(session, point, dispatch) {
   const picture = () => page.locator('#screen').boundingBox();
   const speed = page.locator('#hold-speed');
@@ -366,6 +384,8 @@ async function checkLandscapePlay(session, point, dispatch) {
   assert.ok(await page.locator('.right-side #volume').isVisible());
 
   const wide = await resize(932,430,[658,423]);
+  await checkNativeGestures(['#screen', '.left-side', '#hold-rewind svg', '#state-selection'],
+    ['#volume', '#speed-multiplier', '#state-status']);
   for (const id of ['save-state','load-state','select-state','sound','volume','exit-fullscreen','speed-multiplier']) {
     assert.ok(await page.locator('#' + id).isVisible(),id);
   }
@@ -381,6 +401,7 @@ async function checkLandscapePlay(session, point, dispatch) {
   const first = await targetCode('#select-state');
   await tap('select-state');
   await page.locator('.state-choice').waitFor();
+  await checkNativeGestures([], ['#state-picker-title', '#state-list', '#state-picker-status']);
   await tap('state-new');
   assert.ok(await page.locator('#load-state').isDisabled());
   assert.match(await page.locator('#select-state').innerText(), /New state/);
@@ -651,6 +672,8 @@ try {
   await checkIconButton('Mute');
   await checkIconButton('Fullscreen');
   const initialScreen = await checkLayout();
+  await checkNativeGestures(['#game', '#screen', '#controls', '#pause', '#hold-speed', '#volume-value', '#state-selection'],
+    ['#volume', '#speed-multiplier', '#error', '#help p', '#cartridge-picker-title', '#rom-title']);
   await screenshot('desktop-empty');
   await page.setViewportSize({ width:744,height:800 });
   await checkLayout();
@@ -1075,8 +1098,14 @@ try {
   await checkLayout({ kind:'portrait' });
   assert.equal(await page.locator('#touch-controls .dpad:visible').count(), 2);
   await screenshot('mobile-empty');
+  await checkNativeGestures(['.fullscreen-layout', '.x-pad', '[data-button="256"]', '.start', '#more'],
+    ['#volume', '#fullscreen-status']);
   await page.locator('#more').tap();
+  await checkNativeGestures([], ['#play-menu-title', '#play-menu #error', '#play-menu #x-input', '#play-menu #notice']);
+  await page.locator('#play-menu-title').dblclick();
+  assert.ok(await page.evaluate(() => getSelection().toString().trim()), 'More text remains selectable');
   await page.locator('#x-input').selectOption('fixed');
+  await checkNativeGestures(['.x-pad .joystick'], []);
   assert.equal(await page.locator('.x-pad .joystick').getAttribute('aria-disabled'), 'true');
   await page.locator('#x-input').selectOption('dpad');
   await page.locator('#menu-close').tap();
@@ -1098,10 +1127,11 @@ try {
       await checkInViewport('#fullscreen-status');
       // Finish the actual fade without sleeping three seconds between attempts.
       assert.deepEqual(await notice.evaluate(element => {
-        const opacity = getComputedStyle(element).opacity;
+        const style = getComputedStyle(element);
+        const before = [style.opacity, style.pointerEvents];
         element.getAnimations()[0].finish();
-        return [opacity, getComputedStyle(element).opacity];
-      }), ['1','0'], `fullscreen feedback at ${width}×${height}, attempt ${attempt}`);
+        return [...before, style.opacity, style.pointerEvents];
+      }), ['1','auto','0','none'], `fullscreen feedback at ${width}×${height}, attempt ${attempt}`);
     }
     if (inMenu) await page.locator('#menu-close').tap();
   }
@@ -1155,6 +1185,11 @@ try {
     await dispatch('touchStart', [speedPoint, aPoint]);
     assert.equal(await speed.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await page.locator('#screen').boundingBox(), picture, 'holding speed leaves the picture in place');
+    await expectInput(0, 0, 4);
+    await dispatch('touchMove', [await point('#hold-rewind', 1), await point('.start', 2)]);
+    assert.equal(await speed.getAttribute('aria-pressed'), 'true');
+    assert.equal(await reverse.getAttribute('aria-pressed'), 'false');
+    assert.ok(await page.evaluate(() => getSelection().isCollapsed));
     await expectInput(0, 0, 4);
     await dispatch('touchCancel', []);
     assert.equal(await speed.getAttribute('aria-pressed'), 'false');
