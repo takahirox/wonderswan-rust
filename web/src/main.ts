@@ -848,11 +848,19 @@ async function main() {
       canvas.focus({ preventScroll: true });
     }
   });
-  rewindButton.addEventListener("pointerdown", event => {
-    if (rewindButton.disabled || !canFocusGame() || event.button !== 0) return;
+  function beginTouch(event: PointerEvent, target: HTMLElement) {
+    if (target === rewindButton ? rewindButton.disabled : !running || rewind.active) return false;
+    if (!canFocusGame() || event.button !== 0) return false;
     event.preventDefault();
-    canvas.focus({ preventScroll: true });
-    rewindButton.setPointerCapture(event.pointerId);
+    // Chromium can redirect touches in narrow gaps to a nearby control.
+    // Check only the initial contact so captured drags can leave the target.
+    if (event.pointerType === "touch" && !target.contains(document.elementFromPoint(event.clientX, event.clientY))) return false;
+    if (target !== speedButton || document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    return true;
+  }
+  rewindButton.addEventListener("pointerdown", event => {
+    if (!beginTouch(event, rewindButton)) return;
     rewindPointers.add(event.pointerId);
     updateRewind();
   });
@@ -865,10 +873,7 @@ async function main() {
     });
   }
   speedButton.addEventListener("pointerdown", event => {
-    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return;
-    event.preventDefault();
-    if (document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
-    speedButton.setPointerCapture(event.pointerId);
+    if (!beginTouch(event, speedButton)) return;
     speedPointers.add(event.pointerId);
     updateSpeed();
   });
@@ -940,13 +945,6 @@ async function main() {
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
-  function beginTouch(event: PointerEvent, target: HTMLElement) {
-    if (!running || rewind.active || !canFocusGame() || event.button !== 0) return false;
-    event.preventDefault();
-    canvas.focus({ preventScroll: true });
-    target.setPointerCapture(event.pointerId);
-    return true;
-  }
   for (const button of touchButtons) {
     button.addEventListener("pointerdown", (event) => {
       if (!beginTouch(event, button)) return;

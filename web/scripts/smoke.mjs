@@ -332,6 +332,39 @@ async function checkNativeGestures(gameplay, native) {
     }
   }, {gameplay, native});
 }
+async function checkToolbarGap() {
+  const speed = await page.locator('#hold-speed').boundingBox();
+  const picture = await page.locator('#display').boundingBox();
+  const x = speed.x + speed.width / 2;
+  const y = (speed.y + speed.height + picture.y) / 2;
+  await page.evaluate(() => document.addEventListener('contextmenu', event => {
+    window.gapMenuPrevented = event.defaultPrevented;
+  }, {once:true}));
+  await page.mouse.click(x,y,{button:'right'});
+  assert.equal(await page.evaluate(() => window.gapMenuPrevented), true, 'menu in toolbar gap');
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x,speed.y + 3,{steps:10});
+  await page.mouse.up();
+  assert.ok(await page.evaluate(() => getSelection().isCollapsed), 'drag from toolbar gap across speed');
+}
+async function checkTouchGaps(session) {
+  const dispatch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', {type,touchPoints});
+  const pressed = page.locator('#speed-controls [aria-pressed="true"], .is-pressed');
+  for (const [left,right] of [['#hold-rewind','#hold-speed'], ['[data-button="8"]','[data-button="4"]']]) {
+    const a = await page.locator(left).boundingBox();
+    const b = await page.locator(right).boundingBox();
+    const x = (a.x + a.width + b.x) / 2;
+    const y = (a.y + b.y + b.height) / 2;
+    assert.ok(a.x + a.width < x && x < b.x);
+    await dispatch('touchStart', {id:1,x,y});
+    assert.equal(await pressed.count(), 0, `touch between ${left} and ${right} at (${x},${y})`);
+    await dispatch('touchMove', {id:1,x:b.x + b.width / 2,y:b.y + b.height / 2});
+    assert.equal(await pressed.count(), 0, `slide from gap onto ${right}`);
+    await dispatch('touchEnd');
+    await expectInput();
+  }
+}
 async function checkLandscapePlay(session, point, dispatch) {
   const picture = () => page.locator('#screen').boundingBox();
   const speed = page.locator('#hold-speed');
@@ -380,6 +413,7 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(812,375,[546,351],44,0);
   await resize(812,375,[546,351],0,44);
   await resize(844,390,[602,387]);
+  await checkTouchGaps(session);
   assert.ok(await page.locator('.right-side #sound').isVisible());
   assert.ok(await page.locator('.right-side #volume').isVisible());
 
@@ -672,6 +706,7 @@ try {
   await checkIconButton('Mute');
   await checkIconButton('Fullscreen');
   const initialScreen = await checkLayout();
+  await checkToolbarGap();
   await checkNativeGestures(['#game', '#screen', '#controls', '#pause', '#hold-speed', '#volume-value', '#state-selection'],
     ['#volume', '#speed-multiplier', '#error', '#help p', '#cartridge-picker-title', '#rom-title']);
   await screenshot('desktop-empty');
@@ -1150,6 +1185,8 @@ try {
   await checkLayout({ kind:'portrait' });
   const controlGeometry = () => Promise.all(['#pause','#reset','#game'].map(selector => page.locator(selector).boundingBox()));
   const playingGeometry = await controlGeometry();
+  const cdp = await mobile.newCDPSession(page);
+  await checkTouchGaps(cdp);
   await screenshot('mobile-playing', false);
   await page.locator('#pause').tap();
   assert.deepEqual(await controlGeometry(), playingGeometry, 'Resume leaves the player and gameplay targets in place');
@@ -1255,7 +1292,6 @@ try {
     assert.ok((contrast[1]+0.05)/(contrast[0]+0.05) >= 3, `${effect} focus ring contrasts with the page`);
   }
   await mobileEffect.selectOption('clean');
-  const cdp = await mobile.newCDPSession(page);
   async function touch(button, type) {
     const box = await page.locator(`[data-button="${button}"]`).boundingBox();
     await cdp.send('Input.dispatchTouchEvent', { type,
@@ -1529,6 +1565,7 @@ try {
   await checkGameplayInViewport();
   const windowed = await page.locator('#screen').boundingBox();
   await checkLayout({ kind:'landscape' });
+  await checkTouchGaps(cdp);
   // Touch the edges facing START, then combine A+B and release one finger.
   const contact = async (selector, id, edge = false) => {
     const box = await page.locator(selector).boundingBox();
@@ -1545,8 +1582,7 @@ try {
   await expectInput();
   await dispatch('touchStart', {...b,y:b.y+8});
   await inputFrames();
-  // Chromium may adjust a near miss back onto B. It must never reach START.
-  assert.equal(await page.locator('.start.is-pressed').count(),0);
+  assert.equal(await page.locator('.is-pressed').count(),0, 'near miss below B leaves all buttons idle');
   await dispatch('touchEnd');
   await expectInput();
   await touch(2,'touchStart');
