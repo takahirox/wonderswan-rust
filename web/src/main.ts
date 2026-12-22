@@ -41,12 +41,33 @@ const retryButton = element<HTMLButtonElement>("retry");
 const touchButtons = [...document.querySelectorAll<HTMLButtonElement>("[data-button]")];
 
 // Controls move between the toolbar, game and dialogs as the viewport changes.
+function isGameplaySurface(target: Element | null) {
+  return !!target?.closest("#game, #controls, .brand .state-controls")
+    && !target.closest('dialog, [role="status"], [role="alert"], input, textarea, select, [contenteditable]');
+}
+
 for (const type of ["selectstart", "dragstart", "contextmenu"]) {
   player.addEventListener(type, event => {
     const target = event.target instanceof Element ? event.target : (event.target as Node).parentElement;
-    if (target?.closest("#game, #controls, .brand .state-controls")
-      && !target.closest('dialog, [role="status"], [role="alert"], input, textarea, select, [contenteditable]')) {
-      event.preventDefault();
+    if (isGameplaySurface(target)) event.preventDefault();
+  });
+}
+
+// Chromium can target a nearby button on touchstart and click a different
+// one on release. Cancel only the generated tap so gaps still allow scrolling.
+const gapTouches = new Set<number>();
+player.addEventListener("touchstart", event => {
+  for (const touch of event.changedTouches) {
+    const hit = document.elementFromPoint(touch.clientX, touch.clientY);
+    if (isGameplaySurface(hit) && !hit?.closest("button, label, canvas, .joystick")) {
+      gapTouches.add(touch.identifier);
+    }
+  }
+}, { passive: true });
+for (const type of ["touchend", "touchcancel"] as const) {
+  player.addEventListener(type, event => {
+    for (const touch of event.changedTouches) {
+      if (gapTouches.delete(touch.identifier) && event.cancelable) event.preventDefault();
     }
   });
 }
