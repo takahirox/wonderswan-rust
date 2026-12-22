@@ -198,7 +198,14 @@ canvas {
   align-items: center;
   gap: 6px;
 }
-.toolbar { grid-area: toolbar; position: relative; gap: 8px 12px; margin-bottom: 24px; }
+.toolbar {
+  grid-area: toolbar;
+  position: relative;
+  gap: 8px 12px;
+  /* Keep the space above the picture inside the protected toolbar. */
+  --picture-gap: 24px;
+  padding-bottom: var(--picture-gap);
+}
 #speed-controls { display: flex; align-items: center; gap: 4px; flex: none; }
 #speed-multiplier { min-width: 44px; padding-inline: 4px; }
 #speed-controls button { touch-action: none; }
@@ -232,7 +239,7 @@ canvas {
 #fullscreen { -webkit-tap-highlight-color: transparent; }
 #fullscreen-status {
   position: absolute;
-  inset-block-start: 100%;
+  inset-block-start: calc(100% - var(--picture-gap));
   margin-top: 2px;
   color: #805511;
   font-size: 13px;
@@ -734,7 +741,7 @@ main:has(#game[data-touch]) {
 #player:has([data-touch]) .cartridge-area > #cartridge-notice { width: auto; max-width: 360px; }
 #game[data-touch]:not(:fullscreen) #empty-state .desktop-hint,
 #game:not([data-touch]) .touch-hint, #game:fullscreen .touch-hint { display: none; }
-#player:has([data-touch]) .toolbar { margin-block: 16px 24px; }
+#player:has([data-touch]) .toolbar { --picture-gap: 0px; margin-block: 16px 24px; }
 #game[data-touch][data-orientation] {
   height: 100dvh;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
