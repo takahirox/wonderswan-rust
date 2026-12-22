@@ -332,11 +332,8 @@ async function checkNativeGestures(gameplay, native) {
     }
   }, {gameplay, native});
 }
-async function checkToolbarGap() {
-  const speed = await page.locator('#hold-speed').boundingBox();
-  const picture = await page.locator('#display').boundingBox();
-  const x = speed.x + speed.width / 2;
-  const y = (speed.y + speed.height + picture.y) / 2;
+async function checkToolbarGap(x,y,endX,endY) {
+  await page.evaluate(() => { delete window.gapMenuPrevented; });
   await page.evaluate(() => document.addEventListener('contextmenu', event => {
     window.gapMenuPrevented = event.defaultPrevented;
   }, {once:true}));
@@ -344,9 +341,28 @@ async function checkToolbarGap() {
   assert.equal(await page.evaluate(() => window.gapMenuPrevented), true, 'menu in toolbar gap');
   await page.mouse.move(x,y);
   await page.mouse.down();
-  await page.mouse.move(x,speed.y + 3,{steps:10});
+  await page.mouse.move(endX,endY,{steps:10});
   await page.mouse.up();
-  assert.ok(await page.evaluate(() => getSelection().isCollapsed), 'drag from toolbar gap across speed');
+  assert.ok(await page.evaluate(() => getSelection().isCollapsed), 'drag from toolbar gap');
+}
+async function checkVolumeGap(session) {
+  const mute = await page.locator('#sound').boundingBox();
+  const slider = page.locator('#volume');
+  const track = await slider.boundingBox();
+  const x = (mute.x + mute.width + track.x) / 2;
+  const y = track.y + track.height / 2;
+  assert.ok(mute.x + mute.width < x && x < track.x);
+  const preference = () => page.evaluate(() => localStorage.getItem('wonderswan:audio:v1'));
+  const before = await preference();
+  const level = await slider.inputValue();
+  assert.notEqual(level, '0');
+  await session.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{id:1,x,y}]});
+  assert.equal(await slider.inputValue(), level, 'touch beside the slider leaves volume unchanged before release');
+  await session.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+  assert.equal(await preference(), before, 'gap touch does not change saved audio settings');
+  await slider.tap({position:{x:2,y:22}});
+  assert.equal(await slider.inputValue(), '0', 'touch just inside the slider adjusts volume');
+  await slider.tap();
 }
 async function checkTouchGaps(session) {
   const dispatch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', {type,touchPoints});
@@ -414,6 +430,7 @@ async function checkLandscapePlay(session, point, dispatch) {
   await resize(812,375,[546,351],0,44);
   await resize(844,390,[602,387]);
   await checkTouchGaps(session);
+  await checkVolumeGap(session);
   assert.ok(await page.locator('.right-side #sound').isVisible());
   assert.ok(await page.locator('.right-side #volume').isVisible());
 
@@ -706,9 +723,16 @@ try {
   await checkIconButton('Mute');
   await checkIconButton('Fullscreen');
   const initialScreen = await checkLayout();
-  await checkToolbarGap();
+  const speedBox = await page.locator('#hold-speed').boundingBox();
+  const picture = await page.locator('#display').boundingBox();
+  const speedX = speedBox.x + speedBox.width / 2;
+  await checkToolbarGap(speedX, (speedBox.y + speedBox.height + picture.y) / 2, speedX, speedBox.y + 3);
+  const state = await page.locator('#select-state').boundingBox();
+  const fullscreen = await page.locator('#fullscreen').boundingBox();
+  await checkToolbarGap(fullscreen.x + fullscreen.width / 2, (state.y + state.height + fullscreen.y) / 2,
+    picture.x + picture.width / 2, picture.y + picture.height / 2);
   await checkNativeGestures(['#game', '#screen', '#controls', '#pause', '#hold-speed', '#volume-value', '#state-selection'],
-    ['#volume', '#speed-multiplier', '#error', '#help p', '#cartridge-picker-title', '#rom-title']);
+    ['.brand h1', '.brand a', '#volume', '#speed-multiplier', '#error', '#help p', '#cartridge-picker-title', '#rom-title']);
   await screenshot('desktop-empty');
   await page.setViewportSize({ width:744,height:800 });
   await checkLayout();
@@ -1171,6 +1195,8 @@ try {
     if (inMenu) await page.locator('#menu-close').tap();
   }
   await page.evaluate(() => delete document.fullscreenEnabled);
+  const cdp = await mobile.newCDPSession(page);
+  await checkVolumeGap(cdp);
   if (await page.evaluate(() => document.fullscreenEnabled)) {
     await page.locator('#fullscreen').tap();
     await checkLayout({kind:'landscape',fullscreen:true});
@@ -1185,7 +1211,6 @@ try {
   await checkLayout({ kind:'portrait' });
   const controlGeometry = () => Promise.all(['#pause','#reset','#game'].map(selector => page.locator(selector).boundingBox()));
   const playingGeometry = await controlGeometry();
-  const cdp = await mobile.newCDPSession(page);
   await checkTouchGaps(cdp);
   await screenshot('mobile-playing', false);
   await page.locator('#pause').tap();
