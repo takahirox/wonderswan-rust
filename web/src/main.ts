@@ -53,21 +53,26 @@ for (const type of ["selectstart", "dragstart", "contextmenu"]) {
   });
 }
 
-// Chromium can target a nearby button on touchstart and click a different
-// one on release. Cancel only the generated tap so gaps still allow scrolling.
-const gapTouches = new Set<number>();
+// Chromium can direct a tap to a nearby button on release. Use the physical
+// hits at both ends since the touch target stays fixed throughout a slide.
+const gameplayTouches = new Map<number, Element | null>();
 player.addEventListener("touchstart", event => {
   for (const touch of event.changedTouches) {
     const hit = document.elementFromPoint(touch.clientX, touch.clientY);
-    if (isGameplaySurface(hit) && !hit?.closest("button, label, canvas, .joystick")) {
-      gapTouches.add(touch.identifier);
+    if (hit && isGameplaySurface(hit)) {
+      gameplayTouches.set(touch.identifier, hit.closest("button, label, canvas, .joystick"));
     }
   }
 }, { passive: true });
 for (const type of ["touchend", "touchcancel"] as const) {
   player.addEventListener(type, event => {
     for (const touch of event.changedTouches) {
-      if (gapTouches.delete(touch.identifier) && event.cancelable) event.preventDefault();
+      const origin = gameplayTouches.get(touch.identifier);
+      gameplayTouches.delete(touch.identifier);
+      if (origin === undefined || type === "touchcancel" || !event.cancelable) continue;
+      // Cancel only the generated tap for gap starts and releases outside
+      // the original control, leaving scrolling and pointer capture alone.
+      if (!origin?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) event.preventDefault();
     }
   });
 }
