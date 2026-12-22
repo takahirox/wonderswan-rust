@@ -66,6 +66,7 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .primary:hover:enabled, .primary:active:enabled { color: #fff; background: #1b4d40; }
 
 #player {
+  --brand-gap: 12px;
   display: grid;
   grid-template:
     "brand    brand" auto
@@ -84,7 +85,6 @@ a { color: var(--accent); text-underline-offset: 3px; }
   justify-content: space-between;
   align-items: center;
   gap: 0 12px;
-  margin-bottom: 12px;
 }
 .brand h1 { font-size: clamp(20px, 3vw, 25px); letter-spacing: -.035em; line-height: 1.2; }
 .brand nav { display: flex; align-items: center; gap: 4px; }
@@ -202,9 +202,9 @@ canvas {
   grid-area: toolbar;
   position: relative;
   gap: 8px 12px;
-  /* Keep the space above the picture inside the protected toolbar. */
+  /* Protect both gaps between the save controls, toolbar and picture. */
   --picture-gap: 24px;
-  padding-bottom: var(--picture-gap);
+  padding-block: var(--brand-gap) var(--picture-gap);
 }
 #speed-controls { display: flex; align-items: center; gap: 4px; flex: none; }
 #speed-multiplier { min-width: 44px; padding-inline: 4px; }
@@ -519,7 +519,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 @media (max-width: 700px) {
   :root { --page-gutter: 12px; }
   main { padding-top: max(8px, env(safe-area-inset-top)); }
-  .brand { margin-bottom: 8px; }
+  #player { --brand-gap: 8px; }
   .cartridge {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
@@ -741,7 +741,8 @@ main:has(#game[data-touch]) {
 #player:has([data-touch]) .cartridge-area > #cartridge-notice { width: auto; max-width: 360px; }
 #game[data-touch]:not(:fullscreen) #empty-state .desktop-hint,
 #game:not([data-touch]) .touch-hint, #game:fullscreen .touch-hint { display: none; }
-#player:has([data-touch]) .toolbar { --picture-gap: 0px; margin-block: 16px 24px; }
+#player:has([data-touch]) .brand { margin-bottom: var(--brand-gap); }
+#player:has([data-touch]) .toolbar { --picture-gap: 0px; padding-top: 0; margin-block: 16px 24px; }
 #game[data-touch][data-orientation] {
   height: 100dvh;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);

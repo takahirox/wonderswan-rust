@@ -597,6 +597,14 @@ async function main() {
     sound.setMuted(!sound.muted);
     if (!sound.muted) sound.unlock();
   });
+  // A native range can change on touchstart, before the tap guard on touchend.
+  volume.addEventListener("touchstart", event => {
+    for (const touch of event.changedTouches) {
+      if (isGameplaySurface(document.elementFromPoint(touch.clientX, touch.clientY))) {
+        event.preventDefault();
+      }
+    }
+  }, { passive: false });
   volume.addEventListener("input", () => {
     sound.setVolume(Number(volume.value));
     // Raising the level does not override an explicit mute preference.
