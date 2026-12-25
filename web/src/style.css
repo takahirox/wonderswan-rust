@@ -260,6 +260,7 @@ canvas {
 }
 .dpad {
   position: relative;
+  touch-action: none;
   display: grid;
   grid-template-areas: ". up ." "left . right" ". down .";
   grid-template-columns: repeat(3, 44px);
@@ -290,8 +291,11 @@ canvas {
 .joystick::before, .joystick::after {
   position: absolute;
   content: "";
-  left: var(--x, 50%);
-  top: var(--y, 50%);
+  /* Keep the entire ring inside the pad without moving the input origin. */
+  --x: clamp(45cqmin, var(--origin-x, 50%), 100% - 45cqmin);
+  --y: clamp(45cqmin, var(--origin-y, 50%), 100% - 45cqmin);
+  left: var(--x);
+  top: var(--y);
   transform: translate(-50%, -50%);
   width: 90cqmin;
   aspect-ratio: 1;
@@ -305,8 +309,8 @@ canvas {
   place-items: center;
   font-weight: 700;
   width: 40cqmin;
-  left: clamp(20cqmin, var(--x, 50%) + var(--dx, 0px), 100% - 20cqmin);
-  top: clamp(20cqmin, var(--y, 50%) + var(--dy, 0px), 100% - 20cqmin);
+  left: clamp(20cqmin, var(--x) + var(--dx, 0px), 100% - 20cqmin);
+  top: clamp(20cqmin, var(--y) + var(--dy, 0px), 100% - 20cqmin);
   background: var(--surface);
   box-shadow: 0 2px 4px #0004;
 }

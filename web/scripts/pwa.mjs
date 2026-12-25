@@ -325,6 +325,17 @@ try {
     assert.equal(await page.locator('#directional-input input:checked').count(), 0);
     assert.equal(await page.locator('#keep-awake').isChecked(), false);
     assert.ok(await page.locator('#face-pair').isHidden());
+    if (width < height) {
+      if (await page.locator('#rom-status').textContent() === 'Paused') await page.locator('#pause').evaluate(el => el.click());
+      const pad = await page.locator('.y-pad').boundingBox();
+      const start = {id:1,x:pad.x+pad.width+14,y:pad.y+pad.height/2};
+      await mobile.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[start]});
+      await mobile.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:[{...start,y:start.y+25}]});
+      await page.locator('.y-pad .is-deflected').waitFor();
+    } else {
+      assert.equal(await page.locator('.is-held, .is-pressed').count(),0, 'rotation clears offline input');
+      await mobile.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+    }
   }
   console.log('Updated offline app shell retained the cartridge and touch layout through phone rotation.');
 } finally {

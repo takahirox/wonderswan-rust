@@ -11,6 +11,8 @@ export async function faceButtonChecks(page, cdp, expectInput, inputFrames) {
   const a = await point('[data-button="4"]');
   const b = await point('[data-button="8"]');
   const pair = await point('#face-pair');
+  const box = await find('.action-buttons').boundingBox();
+  const outside = {id:1,x:box.x+box.width+16,y:a.y,radiusX:24,radiusY:24};
   const neutral = {id:1,x:b.x-17,y:a.y-17};
   const expectFace = async mask => {
     await inputFrames();
@@ -53,6 +55,18 @@ export async function faceButtonChecks(page, cdp, expectInput, inputFrames) {
   await move(neutral,0);
   await release();
 
+  await touch('touchStart', outside);
+  await expectFace(0);
+  await release(); // A wide tap beside A stays neutral.
+  await touch('touchStart', outside);
+  await expectFace(0);
+  await move(a,4);
+  await move(outside,0);
+  await move(a,4);
+  await move(pair,12);
+  await move(b,8);
+  await release();
+
   // Drag over unrelated controls and back, ending outside the group.
   const volume = await find('#volume').inputValue();
   await page.evaluate(() => {
@@ -60,7 +74,14 @@ export async function faceButtonChecks(page, cdp, expectInput, inputFrames) {
     window.recordClick = event => window.faceClicks.push(event.target.id);
     document.addEventListener('click', window.recordClick, true);
   });
-  await touch('touchStart', a);
+  for (const origin of [{...outside,x:box.x+box.width+40}, await point('#screen'), await point('#more'),
+    await point('#save-state'), await point('#hold-speed')]) {
+    await touch('touchStart', origin);
+    await move(b,0);
+    await move(await point('[data-button="16"]'),0);
+    await release();
+  }
+  await touch('touchStart', outside);
   for (const selector of ['.start','#hold-speed','#hold-rewind','#more','#volume','#save-state','#load-state','.x-pad']) {
     await move(await point(selector),0);
     assert.equal(await find('#speed-controls [aria-pressed="true"]').count(), 0);
@@ -94,13 +115,56 @@ export async function faceButtonChecks(page, cdp, expectInput, inputFrames) {
   await expectFace(0);
 
   await setModes(false,true);
-  for (const [start,mask] of [[a,4],[pair,12],[neutral,0]]) {
+  for (const [start,mask] of [[a,4],[pair,12],[neutral,0],[outside,0]]) {
     await touch('touchStart', start);
     await expectFace(mask);
     await move(b,mask);
     await move(await point('.start'),mask);
     await release();
   }
+  // D-pad slides remain independent of the face setting. Two contacts
+  // on X can form a diagonal while Y changes direction independently.
+  const x = await find('.x-pad').boundingBox();
+  const y = await find('.y-pad').boundingBox();
+  const besideX = {id:1,x:x.x+x.width+14,y:x.y+x.height/2,radiusX:24,radiusY:24};
+  const besideY = {...besideX,id:2,y:y.y+y.height/2};
+  const up = await point('[data-button="16"]');
+  const right = await point('[data-button="32"]');
+  const leftY = await point('[data-button="2048"]',2);
+  const upY = await point('[data-button="256"]',2);
+  const other = await point('[data-button="16"]',3);
+  await touch('touchStart', besideX, besideY);
+  await expectFace(0);
+  await touch('touchMove', up, leftY);
+  await expectInput(8,1);
+  await touch('touchMove', right, upY);
+  await expectInput(1,2);
+  await touch('touchStart', right, upY, other);
+  await expectInput(1,3);
+  await touch('touchMove', await point('.x-pad'), besideY, other);
+  await expectInput(0,1);
+  await touch('touchEnd', other);
+  await expectFace(0);
+  await touch('touchMove', right, leftY);
+  await expectInput(8,2);
+  await touch('touchMove', a, {...up,id:2});
+  await expectFace(0);
+  await touch('touchMove', up, upY);
+  await expectInput(1,1);
+  await touch('touchCancel');
+  await expectFace(0);
+
+  // Both pads are within reach in this gap. Each side belongs to the
+  // closer pad, even when the wide contacts straddle both edges.
+  const gap = x.y - (y.y + y.height);
+  const nearX = {...besideX,x:x.x+x.width/2,y:x.y-gap/4};
+  const nearY = {...nearX,id:2,y:x.y-3*gap/4};
+  await touch('touchStart', nearX, nearY);
+  await expectFace(0);
+  await touch('touchMove', up, await point('[data-button="1024"]',2));
+  await expectInput(4,1);
+  await release();
+
   for (const slide of [false,true]) {
     await setModes(slide,false);
     await touch('touchStart', pair);

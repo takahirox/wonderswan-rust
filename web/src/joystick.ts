@@ -33,11 +33,16 @@ export function joystick(key: "x" | "y", clearKeys: () => void, updateButtons: (
     region.setAttribute("aria-label", `${key.toUpperCase()} Keypad, ${select.selectedOptions[0].text}`);
   });
 
-  let contact: { id: number; x: number; y: number; travel: number } | null = null;
+  let contact: { id: number; engaged: boolean; x: number; y: number; travel: number } | null = null;
   let direction = 0;
 
   function move(event: PointerEvent) {
     if (!contact || event.pointerId !== contact.id) return;
+    if (!contact.engaged) {
+      if (select.value === "fixed" && document.elementFromPoint(event.clientX, event.clientY) !== region) return;
+      contact.engaged = true;
+      region.classList.add("is-held");
+    }
     const dx = event.clientX - contact.x;
     const dy = event.clientY - contact.y;
     const scale = contact.travel / Math.max(contact.travel, Math.hypot(dx, dy));
@@ -50,22 +55,20 @@ export function joystick(key: "x" | "y", clearKeys: () => void, updateButtons: (
     updateButtons();
   }
 
-  region.addEventListener("pointerdown", event => {
+  function begin(event: PointerEvent) {
     if (contact || !beginTouch(event, region)) return;
     const box = region.getBoundingClientRect();
     const floating = select.value === "floating";
     const x = floating ? event.clientX : box.left + box.width / 2;
     const y = floating ? event.clientY : box.top + box.height / 2;
-    contact = { id: event.pointerId, x, y, travel: Math.min(box.width, box.height) * 0.25 };
-    region.style.setProperty("--x", `${x - box.left}px`);
-    region.style.setProperty("--y", `${y - box.top}px`);
-    region.classList.add("is-held");
+    contact = { id: event.pointerId, engaged: false, x, y, travel: Math.min(box.width, box.height) * 0.25 };
+    if (floating) {
+      region.style.setProperty("--origin-x", `${x - box.left}px`);
+      region.style.setProperty("--origin-y", `${y - box.top}px`);
+    }
     move(event);
-  });
+  }
   region.addEventListener("pointermove", move);
-  // Make the whole region a click target so Chromium doesn't redirect edge
-  // touches to nearby controls before pointerdown can capture them.
-  region.addEventListener("click", event => event.preventDefault());
   function clear() {
     if (!contact) return;
     const { id } = contact;
@@ -88,5 +91,5 @@ export function joystick(key: "x" | "y", clearKeys: () => void, updateButtons: (
     const bits = vertical ? ((direction << 1) & 15) | (direction >> 3) : direction;
     return bits << (key === "x" ? 4 : 8);
   }
-  return { region, clear, mask };
+  return { pad, region, begin, clear, mask };
 }
