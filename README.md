@@ -161,14 +161,15 @@ some buttons to keep both keypads and the speed controls within reach.
 Open **Help → Controls → Directional input** or **More** to set **X Keypad**
 and **Y Keypad** independently, including during fullscreen play.
 Both default to **Fixed joystick**. Touch a direction relative to the center
-of the ring. Choose **D-pad** for individual buttons. On a **Floating joystick**,
-touch anywhere in the marked X or Y area to set the center, then slide.
-Keep sliding to change direction, return to the center to stop, or lift
-your thumb to release.
+of the ring, or start just outside the pad and slide in to steer. With
+**Floating joystick**, your first touch on or just beside the pad sets the
+center. Slide to steer, return to the center to stop, or lift to release.
 Each stick supports eight directions at the game's normal movement speed.
+With **D-pad**, slide onto and between the individual buttons from the center
+or nearby empty space. Sliding off a button releases it.
 
 In the same Controls section, **Slide input** and **Adjacent button combinations**
-start on. Begin anywhere in the A/B group and slide onto a button. The **+**
+start on. Begin in or just beside the A/B group and slide onto a button. The **+**
 between A and B holds both. Slide into empty space to release, then back in
 to press again without lifting. The visible + takes precedence at the inner
 edges of the buttons. With combinations off, the gap is neutral. With Slide

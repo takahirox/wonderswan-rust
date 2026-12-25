@@ -47,7 +47,21 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   await page.getByRole('combobox',{name:'X Keypad'}).selectOption('fixed');
   await tap('#help-close');
   await page.evaluate(() => window.scrollTo(0,0));
+  const box = await find(x).boundingBox();
+  const beside = await point(x, 1, box.width/2+14);
   const right = await point(x, 1, 24);
+  await touch('touchStart', beside);
+  await touch('touchMove', {...beside,y:beside.y-25});
+  await idle(); // No fixed direction until the finger actually enters.
+  await touch('touchMove', right);
+  await expectInput(0,2);
+  await touch('touchMove', await point('.y-pad',1));
+  await expectInput(0,1); // Still steering X beyond the artwork.
+  await touch('touchMove', await point(x,1));
+  await expectInput();
+  await touch('touchEnd');
+  await idle();
+
   const up = await point('[data-button="256"]', 2);
   await touch('touchStart', right, up);
   await expectInput(1,2);
@@ -66,6 +80,25 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   await find('#play-menu #y-input').selectOption('floating');
   await tap('#menu-close');
   await checkRegions(page);
+  await touch('touchStart', beside);
+  assert.ok(await find(x + '.is-held').isVisible());
+  assert.ok(await find(x).evaluate(el => {
+    const ring = getComputedStyle(el,'::before');
+    const radius = parseFloat(ring.width)/2;
+    const cx = parseFloat(ring.left), cy = parseFloat(ring.top);
+    return cx >= radius && cy >= radius && cx + radius <= el.clientWidth && cy + radius <= el.clientHeight;
+  }), 'floating indicator stays inside the pad');
+  const intruder = await point(x,2);
+  await touch('touchStart', beside, intruder);
+  await touch('touchMove', beside, {...intruder,y:intruder.y-30});
+  assert.equal(await find('.is-pressed').count(),0);
+  await touch('touchEnd', intruder);
+  for (const [dx,dy,bits] of [[0,-1,1],[1,-1,3],[1,0,2],[1,1,6],[0,1,4],[-1,1,12],[-1,0,8],[-1,-1,9],[0,0,0]]) {
+    await touch('touchMove', {...beside,x:beside.x+dx*20,y:beside.y+dy*20});
+    await expectInput(0,bits);
+  }
+  await touch('touchEnd');
+  await idle();
   const first = await point(x, 1, -35, 28);
   const second = await point(y, 2, 35, -28);
   const a = await point('[data-button="4"]', 3);
@@ -177,7 +210,13 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
     await tap('#menu-close');
     await page.setViewportSize({width:812,height:375});
     await checkRegions(page,[574,369]);
+    // A wide contact on the screen immediately beside Y must stay outside.
+    const screen = await find('#screen').boundingBox();
     const top = await find(y).boundingBox();
+    await touch('touchStart', {id:1,x:screen.x+2,y:top.y+40,radiusX:28,radiusY:28});
+    await touch('touchMove', await point(y,1));
+    await idle();
+    await touch('touchCancel');
     for (const offset of [22,90]) {
       const start = {id:1,x:top.x+offset,y:top.y+4};
       await touch('touchStart', start);
@@ -219,7 +258,8 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
     assert.ok(await find('#face-pair').isHidden());
     assert.equal(await page.evaluate(() => document.fullscreenElement?.id), 'game');
     await checkRegions(page,[602,387]);
-    await touch('touchStart', await point(x,1), await point('.action-buttons',2));
+    const face = await find('.action-buttons').boundingBox();
+    await touch('touchStart', await point(x,1), await point('.action-buttons',2,-face.width/2-8));
     await touch('touchMove', await point(x,1,30), await point('[data-button="8"]',2));
     await expectInput(0,2,8);
     await page.evaluate(() => document.exitFullscreen());
