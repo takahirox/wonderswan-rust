@@ -255,6 +255,13 @@
               <label>Adjacent button combinations <input id="adjacent-buttons" type="checkbox" checked></label>
               <p>Slide off a button and back to press it again. Touch + between A and B to hold both.</p>
             </fieldset>
+            <fieldset>
+              <legend>Playback</legend>
+              <label>Keep screen awake while playing
+                <input id="keep-awake" type="checkbox" aria-describedby="wake-lock-status" checked>
+              </label>
+              <p id="wake-lock-status" role="status">Screen wake lock: Idle</p>
+            </fieldset>
           </section>
           <p>Choose Insert cartridge → Open local ROM… to open a .ws or .wsc file.
             The player remembers a copy in this browser when storage is available.
@@ -343,6 +350,7 @@
             <dt>ROM</dt><dd id="debug-rom">—</dd>
             <dt>Bytes</dt><dd id="debug-bytes">0</dd>
             <dt>Execution</dt><dd id="debug-state">Empty</dd>
+            <dt>Screen wake lock</dt><dd id="debug-wake-lock">Idle</dd>
             <dt>Emulated frames</dt><dd id="debug-frames">0</dd>
             <dt>Last error</dt><dd id="debug-error">None</dd>
           </dl>

@@ -78,6 +78,20 @@ when space runs low. It cannot guarantee retention, free up device space,
 recover deleted data or prevent you from clearing site data.
 Keep your original ROM files and exported save states separately.
 
+### Keeping the screen awake
+
+**Keep screen awake while playing** is on by default in **More** on touch
+screens and **Help → Controls → Playback** on all devices. The player remembers
+your choice. During visible play or rewind it requests a screen wake lock,
+even with sound muted. Pause, opening Help, or leaving the app releases it.
+Opening More lets play continue.
+
+Check the status beside the setting or in **Debug Mode**. **Active** means the
+browser has granted the request. The browser or OS can decline or revoke it,
+for example to save power. You can still lock the device manually. Use HTTPS
+or localhost and a supported browser. For iPhone and iPad Home Screen apps,
+see the [Safari 18.4 wake lock fix](https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes).
+
 ### Controls and local ROMs
 
 1. In **Cartridge**, choose **Insert cartridge → Open local ROM…** and select a
@@ -377,6 +391,13 @@ The suite simulates visibility and page lifecycle events, read failures, and API
 failures. It stubs browser persistence decisions and checks that remembered
 games and save states still work after reload. It exercises actual fullscreen
 entry and exit in Chromium.
+The wake lock checks simulate delayed grants and releases, revocation, denial
+and missing API support. Chromium automation cannot verify a phone's display
+timeout. To check on Android or iOS, select a short timeout and try both the
+browser and installed app in portrait, landscape and fullscreen where available.
+With **Active** shown, leave a game running untouched past the timeout. Check
+that the screen stays on and can time out again after Pause, backgrounding or
+turning the option off. Restore the original timeout afterward.
 Set `WS_SMOKE_SCREENSHOT=/tmp/wonderswan-playing.png` for a running-player screenshot.
 Set `WS_SMOKE_ARTIFACTS=/tmp/wonderswan-player` for desktop/mobile screenshots
 including empty, playing, Help, debug, and fullscreen states.
