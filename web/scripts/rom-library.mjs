@@ -336,6 +336,10 @@ export async function romLibraryChecks(browser, base, errors) {
   const origin = new URL(base).origin;
   try {
     await phone.goto(base); await ready(phone);
+    await phone.locator('#more').tap();
+    await phone.locator('#x-input').selectOption('dpad');
+    await phone.locator('#y-input').selectOption('dpad');
+    await phone.locator('#menu-close').tap();
     await phone.evaluate(key => {
       localStorage.setItem(key,'invalid!');
       window.originalIndexedDB = Object.getOwnPropertyDescriptor(window,'indexedDB');

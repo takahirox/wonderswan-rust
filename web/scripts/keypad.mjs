@@ -164,6 +164,8 @@ export async function keypadChecks(browser, base, errors) {
     });
     await page.waitForFunction(() => !document.querySelector('#model').disabled);
     await click('#settings');
+    await page.locator('#x-input').selectOption('dpad');
+    await page.locator('#y-input').selectOption('dpad');
     assert.equal(await page.getByRole('combobox',{name:'Orientation',exact:true}).count(),1);
     assert.equal(await orientationSelect.isDisabled(),true);
     assert.equal(await orientationSelect.inputValue(),'auto');

@@ -344,12 +344,37 @@ canvas {
 #game[data-orientation="horizontal"] .dpad button:nth-child(4),
 #game[data-orientation="vertical"] .dpad button:nth-child(1) { --top-left: 18px; --bottom-left: 18px; }
 .action-buttons {
+  position: relative;
+  touch-action: none;
   grid-area: actions;
   display: grid;
   grid-template: ". a" "b ." / 44px 44px;
   gap: 4px;
 }
 .action-buttons button { border-radius: 50%; }
+/* Center the pair on the actual stagger, including when A and B swap sides.
+   Its visible shape owns the inner edges of the circles without moving them. */
+#face-pair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 30px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  background: var(--accent-tint);
+  font: 700 18px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.action-buttons:has(:disabled) #face-pair { opacity: .55; cursor: default; }
+.action-buttons:has([data-button="4"].is-pressed):has([data-button="8"].is-pressed) #face-pair {
+  color: white;
+  background: var(--accent);
+}
 .action-buttons [data-button="4"] { grid-area: a; }
 .action-buttons [data-button="8"] { grid-area: b; }
 #game[data-orientation="vertical"] .action-buttons { grid-template-areas: "a ." ". b"; }
@@ -396,6 +421,12 @@ dialog h3 { font-size: 15px; margin: 16px 0 4px; }
   margin-top: 6px;
 }
 dialog p, dialog label { font-size: 14px; }
+#directional-input label:has(input) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  min-height: 44px;
+  cursor: pointer;
+}
 dialog p { margin-top: 6px; color: var(--muted); }
 #state-picker {
   width: min(508px, calc(100% - 2 * max(12px, env(safe-area-inset-left), env(safe-area-inset-right))));
@@ -628,6 +659,10 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
       "y      y"
       "x      x"
       "actions start" / minmax(0, 1fr) 44px;
+  }
+  /* Keep the pair centered on A/B when their grid cell is wider. */
+  #game[data-orientation="horizontal"]:not(:fullscreen) .action-buttons {
+    justify-self: start;
   }
   #game[data-orientation="horizontal"]:not(:fullscreen) .start {
     width: 44px;

@@ -69,6 +69,7 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   const first = await point(x, 1, -35, 28);
   const second = await point(y, 2, 35, -28);
   const a = await point('[data-button="4"]', 3);
+  const pair = await point('#face-pair', 3);
   const fast = await point('#hold-speed', 4);
   await touch('touchStart', first, second, a, fast);
   await expectInput(0,0,4); // Off-center touches establish two local origins.
@@ -76,6 +77,8 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   const movedY = {...second,x:second.x-28,y:second.y+28};
   await touch('touchMove', movedX, movedY, a, fast);
   await expectInput(12,3,4);
+  await touch('touchMove', movedX, movedY, pair, fast);
+  await expectInput(12,3,12);
   assert.equal(await speed(),'true');
   // Cross the stacked regions and release X without dropping Y, A or speed.
   await touch('touchMove', {...first,y:second.y}, {...second,y:first.y}, a, fast);
@@ -108,9 +111,9 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   }
 
   const drag = async () => {
-    await touch('touchStart', first);
-    await touch('touchMove', movedX);
-    await expectInput(0,3);
+    await touch('touchStart', first, pair);
+    await touch('touchMove', movedX, pair);
+    await expectInput(0,3,12);
   };
   const click = selector => find(selector).evaluate(el => el.click());
   for (const interrupt of [
@@ -124,6 +127,7 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
     },
     async () => { await page.keyboard.down('r'); await page.keyboard.up('r'); },
     async () => { await click('#more'); await click('#menu-close'); },
+    () => click('#slide-input'),
   ]) {
     await drag();
     await interrupt();
@@ -138,11 +142,13 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   await page.reload();
   await page.waitForFunction(() => document.querySelector('#rom-status').textContent === 'Running');
   assert.deepEqual(await choices(), ['floating','fixed']);
+  assert.equal(await find('#slide-input').isChecked(), false);
+  assert.equal(await find('#adjacent-buttons').isChecked(), true);
   await page.evaluate(() => window.scrollTo(0,0));
   await checkRegions(page);
-  await touch('touchStart', await point(x,1));
-  await touch('touchMove', await point(x,1,30));
-  await expectInput(0,2);
+  await touch('touchStart', await point(x,1), await point('#face-pair',2));
+  await touch('touchMove', await point(x,1,30), await point('.start',2));
+  await expectInput(0,2,12);
   await page.setViewportSize({width:844,height:390});
   await find('.fullscreen-layout:not(.portrait)').waitFor();
   await idle();
@@ -207,18 +213,27 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
     await page.waitForFunction(() => document.fullscreenElement?.id === 'game');
     await tap('#more');
     await find('#play-menu #y-input').selectOption('floating');
+    await find('#play-menu #slide-input').check();
+    await find('#play-menu #adjacent-buttons').uncheck();
     await tap('#menu-close');
+    assert.ok(await find('#face-pair').isHidden());
     assert.equal(await page.evaluate(() => document.fullscreenElement?.id), 'game');
     await checkRegions(page,[602,387]);
-    await touch('touchStart', await point(x,1));
-    await touch('touchMove', await point(x,1,30));
-    await expectInput(0,2);
+    await touch('touchStart', await point(x,1), await point('.action-buttons',2));
+    await touch('touchMove', await point(x,1,30), await point('[data-button="8"]',2));
+    await expectInput(0,2,8);
     await page.evaluate(() => document.exitFullscreen());
     await page.waitForFunction(() => !document.querySelector('#controls').inert);
     await idle();
     await touch('touchEnd');
   }
   await tap('#settings');
+  if (await page.evaluate(() => document.fullscreenEnabled)) {
+    assert.ok(await find('#help #slide-input').isChecked());
+    assert.equal(await find('#help #adjacent-buttons').isChecked(), false);
+  }
+  await find('#slide-input').check();
+  await find('#adjacent-buttons').check();
   await find('#orientation').selectOption('vertical');
   await find('#y-input').selectOption('floating');
   await tap('#help-close');
@@ -228,27 +243,44 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   await expectInput(3,2); // Top is X2, upper left is Y1 + Y2.
   await touch('touchEnd');
   await expectInput();
+  await touch('touchStart', await point('[data-button="4"]',1));
+  await expectInput(0,0,4);
+  await touch('touchMove', await point('#face-pair',1));
+  await expectInput(0,0,12);
+  await touch('touchMove', await point('[data-button="8"]',1));
+  await expectInput(0,0,8);
+  await touch('touchEnd');
+  await expectInput();
 
   await page.setViewportSize({width:390,height:844});
   await checkRegions(page,[387,602]);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', {insets:{left:12,right:12,top:24,bottom:24}});
   await checkRegions(page);
-  await page.evaluate(() => localStorage.setItem('wonderswan:x-input:v1','invalid'));
+  await page.evaluate(() => {
+    localStorage.setItem('wonderswan:x-input:v1','invalid');
+    localStorage.setItem('wonderswan:slide-input:v1','invalid');
+    localStorage.setItem('wonderswan:adjacent-buttons:v1','false');
+  });
   await page.addInitScript(() => {
     for (const method of ['getItem','setItem']) {
       const original = Storage.prototype[method];
       Storage.prototype[method] = function(key,...args) {
-        if (key === 'wonderswan:y-input:v1') throw new DOMException('Denied','SecurityError');
+        if (key === 'wonderswan:y-input:v1' || key === 'wonderswan:adjacent-buttons:v1') {
+          throw new DOMException('Denied','SecurityError');
+        }
         return original.call(this,key,...args);
       };
     }
   });
   await page.reload();
   await page.waitForFunction(() => !document.querySelector('#model').disabled);
-  assert.deepEqual(await choices(), ['dpad','dpad']);
+  assert.deepEqual(await choices(), ['fixed','fixed']);
   await tap('#more');
-  await find('#y-input').selectOption('fixed');
+  assert.equal(await find('#play-menu input[type=checkbox]:checked').count(), 2);
+  await find('#adjacent-buttons').uncheck();
+  await find('#y-input').selectOption('floating');
   await tap('#menu-close');
-  assert.ok(await find(y).isVisible());
+  assert.ok(await find('#face-pair').isHidden());
+  assert.ok(await find('.y-pad[data-input="floating"] .joystick').isVisible());
   console.log('Fixed, floating and mixed keypads, crossed drags, cancellation, lifecycle and storage passed');
 }

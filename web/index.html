@@ -135,6 +135,7 @@
                     <div class="action-buttons" role="group" aria-label="A and B buttons">
                       <button type="button" data-button="4" aria-label="A (Z)" disabled>A</button>
                       <button type="button" data-button="8" aria-label="B (X)" disabled>B</button>
+                      <span id="face-pair" aria-hidden="true">+</span>
                     </div>
                     <button class="start" type="button" data-button="2" aria-label="Start (Enter)" disabled>Start</button>
                   </div>
@@ -236,17 +237,23 @@
               <label>X Keypad
                 <select id="x-input">
                   <option value="dpad">D-pad</option>
-                  <option value="fixed">Fixed joystick</option>
+                  <option value="fixed" selected>Fixed joystick</option>
                   <option value="floating">Floating joystick</option>
                 </select>
               </label>
               <label>Y Keypad
                 <select id="y-input">
                   <option value="dpad">D-pad</option>
-                  <option value="fixed">Fixed joystick</option>
+                  <option value="fixed" selected>Fixed joystick</option>
                   <option value="floating">Floating joystick</option>
                 </select>
               </label>
+            </fieldset>
+            <fieldset>
+              <legend>Face buttons</legend>
+              <label>Slide input <input id="slide-input" type="checkbox" checked></label>
+              <label>Adjacent button combinations <input id="adjacent-buttons" type="checkbox" checked></label>
+              <p>Slide off a button and back to press it again. Touch + between A and B to hold both.</p>
             </fieldset>
           </section>
           <p>Choose Insert cartridge → Open local ROM… to open a .ws or .wsc file.

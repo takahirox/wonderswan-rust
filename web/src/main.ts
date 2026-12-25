@@ -5,6 +5,7 @@ import {
 import { RewindHistory } from "./rewind";
 import { touchControls } from "./landscape";
 import { joystick } from "./joystick";
+import { controlPreference } from "./control-preference.ts";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -205,7 +206,17 @@ async function main() {
   let dirty = false;
   let framePending = false;
   const pressed = new Set<string>();
-  const pointers = new Map<number, HTMLButtonElement>();
+  const pointers = new Map<number, { owner: HTMLElement; mask: number }>();
+  const face = document.querySelector<HTMLElement>(".action-buttons")!;
+  const pair = element("face-pair");
+  const slide = element<HTMLInputElement>("slide-input");
+  const adjacent = element<HTMLInputElement>("adjacent-buttons");
+  controlPreference(slide, clearKeys, value => { slide.checked = value !== "false"; });
+  controlPreference(adjacent, clearKeys, value => {
+    adjacent.checked = value !== "false";
+    pair.hidden = !adjacent.checked;
+  });
+  const targets = [face, ...touchButtons.filter(button => !face.contains(button))];
   const activated = new Map<string, HTMLButtonElement>();
   const sticks = (["x", "y"] as const).map(key => joystick(key, clearKeys, updateButtons, beginTouch));
   const bindings: Record<string, number> = {
@@ -217,7 +228,7 @@ async function main() {
 
   function updateButtons() {
     let mask = [...pressed].reduce((mask, code) => mask | bindings[code], 0);
-    for (const button of pointers.values()) mask |= Number(button.dataset.button);
+    for (const pointer of pointers.values()) mask |= pointer.mask;
     for (const button of activated.values()) mask |= Number(button.dataset.button);
     for (const stick of sticks) mask |= stick.mask(orientation === "vertical");
     machine.set_buttons(mask);
@@ -225,8 +236,8 @@ async function main() {
   }
   function clearGameInput() {
     pressed.clear();
-    for (const [id, button] of pointers) {
-      if (button.hasPointerCapture(id)) button.releasePointerCapture(id);
+    for (const [id, { owner }] of pointers) {
+      if (owner.hasPointerCapture(id)) owner.releasePointerCapture(id);
     }
     pointers.clear();
     for (const stick of sticks) stick.clear();
@@ -863,7 +874,7 @@ async function main() {
     if (event.isTrusted && running && canFocusGame() && sound.needsUnlock) sound.unlock();
   }
   // Mouse presses grant activation on down, touch and pen on release.
-  for (const control of [screenFrame, ...touchButtons, ...sticks.map(stick => stick.region), speedButton, rewindButton]) {
+  for (const control of [screenFrame, ...targets, ...sticks.map(stick => stick.region), speedButton, rewindButton]) {
     control.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button === 0) unlockGameAudio(event);
     });
@@ -979,21 +990,41 @@ async function main() {
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
-  for (const button of touchButtons) {
-    button.addEventListener("pointerdown", (event) => {
-      if (!beginTouch(event, button)) return;
-      pointers.set(event.pointerId, button);
+  // Capture on the group, including its neutral space. Hit-test the painted
+  // regions at the physical point, never the captured event target or Start.
+  function faceMask(event: PointerEvent) {
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    if (hit === pair) return 4 | 8;
+    return hit instanceof HTMLButtonElement && face.contains(hit) ? Number(hit.dataset.button) : 0;
+  }
+  // Keep Chromium from redirecting gap touches to a nearby button.
+  face.addEventListener("click", event => event.preventDefault());
+  face.addEventListener("pointermove", event => {
+    const pointer = pointers.get(event.pointerId);
+    if (pointer?.owner !== face || !slide.checked) return;
+    const mask = faceMask(event);
+    if (mask === pointer.mask) return;
+    pointer.mask = mask;
+    updateButtons();
+  });
+  for (const owner of targets) {
+    owner.addEventListener("pointerdown", event => {
+      if (!beginTouch(event, owner)) return;
+      const mask = owner === face ? faceMask(event) : Number(owner.dataset.button);
+      pointers.set(event.pointerId, { owner, mask });
       updateButtons();
     });
     const release = (event: PointerEvent) => {
-      if (pointers.get(event.pointerId) === button) {
+      if (pointers.get(event.pointerId)?.owner === owner) {
         pointers.delete(event.pointerId);
         updateButtons();
       }
     };
-    button.addEventListener("pointerup", release);
-    button.addEventListener("pointercancel", release);
-    button.addEventListener("lostpointercapture", release);
+    owner.addEventListener("pointerup", release);
+    owner.addEventListener("pointercancel", release);
+    owner.addEventListener("lostpointercapture", release);
+  }
+  for (const button of touchButtons) {
     // Also make the on-screen controls usable with keyboard activation.
     button.addEventListener("keydown", (event) => {
       if (running && !help.open && !states.open && (event.code === "Space" || event.code === "Enter")) {
