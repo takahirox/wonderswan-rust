@@ -6,6 +6,7 @@ import { RewindHistory } from "./rewind";
 import { touchControls } from "./landscape";
 import { joystick } from "./joystick";
 import { controlPreference } from "./control-preference.ts";
+import { screenWakeLock } from "./wake-lock";
 import { Sound } from "./audio";
 import { Display, stateThumbnail, type DisplayEffect } from "./display";
 import { isRomIdentity, maxRomBytes, readCartridge, type CartridgeEntry } from "./cartridge-library";
@@ -211,6 +212,15 @@ async function main() {
   const pair = element("face-pair");
   const slide = element<HTMLInputElement>("slide-input");
   const adjacent = element<HTMLInputElement>("adjacent-buttons");
+  const keepAwake = element<HTMLInputElement>("keep-awake");
+  const wakeLock = screenWakeLock(status => {
+    element("wake-lock-status").textContent = `Screen wake lock: ${status}`;
+    element("debug-wake-lock").textContent = status;
+  });
+  controlPreference(keepAwake, null, value => {
+    keepAwake.checked = value !== "false";
+    syncWakeLock();
+  });
   controlPreference(slide, clearKeys, value => { slide.checked = value !== "false"; });
   controlPreference(adjacent, clearKeys, value => {
     adjacent.checked = value !== "false";
@@ -311,6 +321,7 @@ async function main() {
       }
     }
     rewind.finish(commit);
+    syncWakeLock();
     rewindButton.setAttribute("aria-pressed", "false");
     clearGameInput();
     display.resetHistory();
@@ -360,6 +371,7 @@ async function main() {
     production = null;
     rewindButton.setAttribute("aria-pressed", "true");
     previewRewind();
+    syncWakeLock();
     refresh();
   }
   function clearKeys() {
@@ -414,16 +426,24 @@ async function main() {
     updateDiagnostics();
     sizeScreen();
   }
+  function canEmulate() {
+    return !initializing && loaded !== null && !loading && !faulted
+      && !pageAway && !document.hidden && !help.open;
+  }
+  function syncWakeLock(retry = false) {
+    wakeLock(keepAwake.checked && canEmulate() && (running || rewind.active), retry);
+  }
   function syncPlayback() {
     if (initializing) return;
-    const canRun = wantsPlayback && loaded !== null && !loading && !faulted
-      && !pageAway && !document.hidden && !help.open;
+    const canRun = wantsPlayback && canEmulate();
     if (running === canRun) {
+      syncWakeLock();
       refresh();
       return;
     }
     if (framePending) captureFrame();
     running = canRun;
+    syncWakeLock();
     if (animation !== null) cancelAnimationFrame(animation);
     animation = null;
     dirty = false;
@@ -823,6 +843,7 @@ async function main() {
     const active = document.fullscreenElement === game;
     if (active === gameplayFullscreen) return;
     gameplayFullscreen = active;
+    syncWakeLock(true);
     if (active) fullscreenViewport.scrollTo(0, 0);
     // A dialog outside the fullscreen target may have opened during the request.
     const outsideDialogOpen = help.open || picker.open;
@@ -870,21 +891,24 @@ async function main() {
     else clearGameInput();
   });
 
-  function unlockGameAudio(event: Event) {
-    if (event.isTrusted && running && canFocusGame() && sound.needsUnlock) sound.unlock();
+  matchMedia("(orientation: portrait)").addEventListener("change", () => syncWakeLock(true));
+  function onGameInteraction(event: Event) {
+    if (!event.isTrusted || !canFocusGame()) return;
+    syncWakeLock(true);
+    if (running && sound.needsUnlock) sound.unlock();
   }
   // Mouse presses grant activation on down, touch and pen on release.
   for (const control of [screenFrame, ...targets, ...sticks.map(stick => stick.region), speedButton, rewindButton]) {
     control.addEventListener("pointerdown", event => {
-      if (event.pointerType === "mouse" && event.button === 0) unlockGameAudio(event);
+      if (event.pointerType === "mouse" && event.button === 0) onGameInteraction(event);
     });
     control.addEventListener("pointerup", event => {
-      if (event.pointerType !== "mouse" && event.button === 0) unlockGameAudio(event);
+      if (event.pointerType !== "mouse" && event.button === 0) onGameInteraction(event);
     });
   }
   speedSelect.addEventListener("change", event => {
     if (!speedOptions.has(speedSelect.value)) return;
-    unlockGameAudio(event);
+    onGameInteraction(event);
     selectedSpeed = speedSelect.value;
     try { localStorage.setItem(speedPreference, selectedSpeed); } catch { /* Keep the live choice. */ }
     speedButton.toggleAttribute("data-slow", Number(selectedSpeed) < 1);
@@ -941,7 +965,7 @@ async function main() {
     if (!rewindButton.disabled && !event.shiftKey && ((event.code === "KeyR" && shortcut) || rewindActivation)) {
       event.preventDefault();
       if (!event.repeat) {
-        unlockGameAudio(event);
+        onGameInteraction(event);
         if (target === speedSelect || target === speedButton) canvas.focus({ preventScroll: true });
         rewindKeys.add(event.code);
         updateRewind();
@@ -954,7 +978,7 @@ async function main() {
     if (!event.shiftKey && (speedShortcut || speedActivation || speedKeys.has(event.code))) {
       event.preventDefault();
       if (!event.repeat) {
-        unlockGameAudio(event);
+        onGameInteraction(event);
         if (target === speedSelect) canvas.focus({ preventScroll: true });
         speedKeys.add(event.code);
         updateSpeed();
@@ -964,7 +988,7 @@ async function main() {
     if ((target !== canvas && target !== speedButton && target !== rewindButton) || !(event.code in bindings)
       || (event.code === "Enter" && (target !== canvas || (event.repeat && !pressed.has(event.code))))) return;
     event.preventDefault();
-    if (!event.repeat) unlockGameAudio(event);
+    if (!event.repeat) onGameInteraction(event);
     pressed.add(event.code);
     updateButtons();
   });
@@ -1029,7 +1053,7 @@ async function main() {
     button.addEventListener("keydown", (event) => {
       if (running && !help.open && !states.open && (event.code === "Space" || event.code === "Enter")) {
         event.preventDefault();
-        if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) unlockGameAudio(event);
+        if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) onGameInteraction(event);
         activated.set(event.code, button);
         updateButtons();
       }

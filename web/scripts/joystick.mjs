@@ -276,7 +276,7 @@ export async function joystickChecks(page, cdp, expectInput, visibility) {
   await page.waitForFunction(() => !document.querySelector('#model').disabled);
   assert.deepEqual(await choices(), ['fixed','fixed']);
   await tap('#more');
-  assert.equal(await find('#play-menu input[type=checkbox]:checked').count(), 2);
+  assert.equal(await find('#play-menu #slide-input:checked, #play-menu #adjacent-buttons:checked').count(), 2);
   await find('#adjacent-buttons').uncheck();
   await find('#y-input').selectOption('floating');
   await tap('#menu-close');
