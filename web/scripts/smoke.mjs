@@ -10,6 +10,7 @@ import { saveStateChecks } from './save-states.mjs';
 import { installPlayerClock } from './player-clock.mjs';
 import { joystickChecks } from './joystick.mjs';
 import { faceButtonChecks } from './face-buttons.mjs';
+import { mockWakeLock, wakeLockChecks } from './wake-lock.mjs';
 
 const base = process.env.WS_PREVIEW_URL ?? 'http://127.0.0.1:4173/wonderswan-rust/';
 const rom = fileURLToPath(new URL('../../fixtures/generated/keypad-horizontal.ws', import.meta.url));
@@ -48,6 +49,8 @@ function observeFrameProgress(observeClock = false) {
   };
 }
 await page.addInitScript(observeFrameProgress);
+await page.addInitScript(mockWakeLock);
+const locks = () => page.evaluate(() => window.locks.live.size);
 const artifacts = process.env.WS_SMOKE_ARTIFACTS;
 if (artifacts) await mkdir(artifacts, { recursive:true });
 const errors = [];
@@ -759,6 +762,7 @@ try {
   assert.equal(await page.locator('#screen').getAttribute('width'), '224');
   assert.equal(await page.locator('#screen').getAttribute('height'), '144');
   assert.equal(await page.locator('#rom-status').textContent(), 'No ROM loaded');
+  assert.equal(await page.evaluate(() => window.locks.requests), 0);
   assert.equal(await page.locator('#rom-title').textContent(), 'No ROM loaded');
   assert.equal(await page.locator('#empty-state').isVisible(), true);
   assert.equal(await page.getByRole('button', {name:'Insert cartridge',exact:true}).count(), 1);
@@ -840,22 +844,27 @@ try {
   await expectInput(0,2);
   await visibility(true);
   await visibility(true);
+  assert.equal(await locks(), 0);
   assert.equal(await page.locator('#pause').textContent(), 'Resume');
   await expectNoFrames();
   const beforeVisible = await frames();
   await visibility(false);
   await visibility(false);
   await expectNewFrames(beforeVisible);
+  assert.equal(await locks(), 1);
   await expectInput();
   await page.keyboard.up('ArrowRight');
   await pageTransition('pagehide');
+  assert.equal(await locks(), 0);
   await visibility(true);
   await visibility(false);
+  assert.equal(await locks(), 0);
   await expectNoFrames();
   const beforeRestore = await frames();
   await pageTransition('pageshow');
   await pageTransition('pageshow');
   await expectNewFrames(beforeRestore);
+  assert.equal(await locks(), 1);
   await page.locator('#pause').click();
   await visibility(true);
   await pageTransition('pagehide');
@@ -863,6 +872,7 @@ try {
   await visibility(false);
   await expectNoFrames();
   assert.equal(await page.locator('#pause').textContent(), 'Resume', 'manual pause survives visibility and page restoration');
+  assert.equal(await locks(), 0);
   await page.locator('#pause').click();
   await initial();
   await cancelPicker();
@@ -942,7 +952,9 @@ try {
 
   await openHelp();
   await page.locator('#debug-toggle').check();
+  assert.equal(await locks(), 0);
   await closeHelp();
+  assert.equal(await locks(), 1);
   assert.equal(await page.locator('#debug-panel').isVisible(), true);
   assert.equal(await page.locator('#debug-bytes').textContent(), '131072');
   assert.equal(await page.locator('#debug-rom').textContent(), longName);
@@ -1024,6 +1036,7 @@ try {
   assert.equal(await page.locator('#rom-status').textContent(), 'Stopped');
   assert.equal(await page.locator('#pause').isDisabled(), true);
   assert.match(await page.locator('#error').textContent(), /Try Reset/);
+  assert.equal(await locks(), 0);
   await visibility(true);
   await visibility(false);
   await expectNoFrames();
@@ -1165,7 +1178,7 @@ try {
   await page.goto(base);
   await page.waitForFunction(() => !document.querySelector('#model').disabled);
   assert.equal(await page.locator('.dpad[data-input="fixed"] .joystick:visible').count(), 2);
-  assert.equal(await page.locator('#directional-input input:checked').count(), 2);
+  assert.equal(await page.locator('#slide-input:checked, #adjacent-buttons:checked').count(), 2);
   // Exercise the eleven individual buttons in the layout sweep.
   await page.locator('#more').tap();
   await page.locator('#x-input').selectOption('dpad');
@@ -1883,6 +1896,7 @@ try {
   await joystickChecks(page, await mobile.newCDPSession(page), expectInput, visibility);
   assert.deepEqual(errors, []);
   await mobile.close();
+  await wakeLockChecks(browser, base, rom, observeFrameProgress);
   await romLibraryChecks(browser,base,errors);
   await saveStateChecks(browser,base,errors);
   page = await browser.newPage({ viewport:{ width:1280, height:800 }, serviceWorkers:'block' });
