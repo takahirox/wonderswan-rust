@@ -259,7 +259,7 @@ export async function keypadChecks(browser, base, errors) {
         await touch(1,1024);await expect(4,0,0);
         touches[0].x += 1;
         await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:touches});
-        await page.evaluate(() => document.querySelector('[data-button="1024"]').releasePointerCapture(window.keypadPointer));
+        await page.evaluate(() => document.querySelector('.y-pad').releasePointerCapture(window.keypadPointer));
         touches[0].x += 1; // a real movement processes pending capture changes
         await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:touches});
         await expect();await touch(1,null);

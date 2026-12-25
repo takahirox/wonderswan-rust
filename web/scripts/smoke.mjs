@@ -1613,6 +1613,13 @@ try {
   }
   await expectInput(2,1,4);
   assert.equal(await page.locator('.is-pressed').count(),3);
+  // In vertical play X2 is above X1 and Y3 is to the right of Y2.
+  for (const [index,button] of [32,1024].entries()) {
+    const box = await page.locator(`[data-button="${button}"]`).boundingBox();
+    points[index] = {id:index+1,x:box.x+box.width/2,y:box.y+box.height/2};
+  }
+  await cdp.send('Input.dispatchTouchEvent', {type:'touchMove',touchPoints:points});
+  await expectInput(4,2,4);
   await cdp.send('Input.dispatchTouchEvent', { type:'touchCancel',touchPoints:[] });
   await expectInput();
   assert.equal(await page.locator('.is-pressed').count(),0);

@@ -226,9 +226,11 @@ async function main() {
     adjacent.checked = value !== "false";
     pair.hidden = !adjacent.checked;
   });
-  const targets = [face, ...touchButtons.filter(button => !face.contains(button))];
   const activated = new Map<string, HTMLButtonElement>();
   const sticks = (["x", "y"] as const).map(key => joystick(key, clearKeys, updateButtons, beginTouch));
+  const groups = [face, ...sticks.map(stick => stick.pad)];
+  const start = document.querySelector<HTMLElement>(".start")!;
+  const targets = [...groups, start];
   const bindings: Record<string, number> = {
     ArrowUp: 16, KeyW: 16, ArrowRight: 32, KeyD: 32,
     ArrowDown: 64, KeyS: 64, ArrowLeft: 128, KeyA: 128,
@@ -898,7 +900,7 @@ async function main() {
     if (running && sound.needsUnlock) sound.unlock();
   }
   // Mouse presses grant activation on down, touch and pen on release.
-  for (const control of [screenFrame, ...targets, ...sticks.map(stick => stick.region), speedButton, rewindButton]) {
+  for (const control of [screenFrame, ...targets, speedButton, rewindButton]) {
     control.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button === 0) onGameInteraction(event);
     });
@@ -921,9 +923,10 @@ async function main() {
     if (target === rewindButton ? rewindButton.disabled : !running || rewind.active) return false;
     if (!canFocusGame() || event.button !== 0) return false;
     event.preventDefault();
-    // Chromium can redirect touches in narrow gaps to a nearby control.
-    // Check only the initial contact so captured drags can leave the target.
-    if (event.pointerType === "touch" && !target.contains(document.elementFromPoint(event.clientX, event.clientY))) return false;
+    // The two hold controls still receive their own pointerdown events,
+    // which can be retargeted from a nearby gap.
+    if ((target === speedButton || target === rewindButton)
+      && !target.contains(document.elementFromPoint(event.clientX, event.clientY))) return false;
     if (target !== speedButton || document.activeElement !== speedButton) canvas.focus({ preventScroll: true });
     target.setPointerCapture(event.pointerId);
     return true;
@@ -1014,28 +1017,65 @@ async function main() {
   }
   canvas.addEventListener("blur", clearGameInputOnFocusExit);
   speedControls.addEventListener("focusout", clearGameInputOnFocusExit);
-  // Capture on the group, including its neutral space. Hit-test the painted
-  // regions at the physical point, never the captured event target or Start.
-  function faceMask(event: PointerEvent) {
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    if (hit === pair) return 4 | 8;
-    return hit instanceof HTMLButtonElement && face.contains(hit) ? Number(hit.dataset.button) : 0;
+
+  // Only blank controller surfaces can extend a group. Split shared gaps
+  // by distance to the displayed edges, within roughly a thumb's width.
+  function landingGroup(hit: Element | null, x: number, y: number) {
+    if (!hit?.matches(".fullscreen-layout, .left-side, .right-side, .side-actions")) return null;
+    let nearest = null;
+    let distance = Infinity;
+    for (const group of groups) {
+      const box = group.getBoundingClientRect();
+      if (!box.width) continue;
+      const gap = Math.hypot(Math.max(box.left - x, x - box.right, 0), Math.max(box.top - y, y - box.bottom, 0));
+      if (gap < distance && gap <= Math.min(36, box.width * 0.3)) {
+        nearest = group;
+        distance = gap;
+      }
+    }
+    return nearest;
   }
-  // Keep Chromium from redirecting gap touches to a nearby button.
-  face.addEventListener("click", event => event.preventDefault());
-  face.addEventListener("pointermove", event => {
-    const pointer = pointers.get(event.pointerId);
-    if (pointer?.owner !== face || !slide.checked) return;
-    const mask = faceMask(event);
-    if (mask === pointer.mask) return;
-    pointer.mask = mask;
+  // Gaps have no touch-action rule. Block panning only for a landing,
+  // leaving the rest of the page and the native controls scrollable.
+  game.addEventListener("touchstart", event => {
+    if (!running || rewind.active || !event.cancelable || !canFocusGame()) return;
+    for (const { clientX: x, clientY: y } of event.changedTouches) {
+      const group = landingGroup(document.elementFromPoint(x, y), x, y);
+      if (group && (group !== face || slide.checked)) event.preventDefault();
+    }
+  }, { passive: false });
+
+  function groupMask(owner: HTMLElement, hit: Element | null) {
+    if (!owner.contains(hit)) return 0;
+    if (hit === pair) return 4 | 8;
+    return hit instanceof HTMLButtonElement ? Number(hit.dataset.button) : 0;
+  }
+  // Wide touches can be retargeted before pointerdown, even to a sibling.
+  // Choose the owner once from physical coordinates, then capture on it.
+  player.addEventListener("pointerdown", event => {
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const owner = targets.find(target => target.contains(hit)) ?? landingGroup(hit, event.clientX, event.clientY);
+    if (!owner) return;
+    const stick = sticks.find(stick => stick.pad === owner && !stick.region.hidden);
+    if (stick) {
+      stick.begin(event);
+      return;
+    }
+    const mask = groupMask(owner, hit);
+    if (owner === face && !slide.checked && !mask) return;
+    if (!beginTouch(event, owner)) return;
+    pointers.set(event.pointerId, { owner, mask });
     updateButtons();
-  });
+  }, true);
+
   for (const owner of targets) {
-    owner.addEventListener("pointerdown", event => {
-      if (!beginTouch(event, owner)) return;
-      const mask = owner === face ? faceMask(event) : Number(owner.dataset.button);
-      pointers.set(event.pointerId, { owner, mask });
+    owner.addEventListener("click", event => event.preventDefault());
+    owner.addEventListener("pointermove", event => {
+      const pointer = pointers.get(event.pointerId);
+      if (pointer?.owner !== owner || owner === start || (owner === face && !slide.checked)) return;
+      const mask = groupMask(owner, document.elementFromPoint(event.clientX, event.clientY));
+      if (mask === pointer.mask) return;
+      pointer.mask = mask;
       updateButtons();
     });
     const release = (event: PointerEvent) => {
