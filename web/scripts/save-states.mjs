@@ -623,6 +623,10 @@ async function eepromLoadChecks(page, file, key, offset) {
 }
 
 async function touchChecks(page, horizontal, vertical) {
+  await page.locator('#more').tap();
+  await page.locator('#x-input').selectOption('dpad');
+  await page.locator('#y-input').selectOption('dpad');
+  await page.locator('#menu-close').tap();
   for (const [width, height] of [[375, 812], [812, 375], [320, 568]]) {
     await page.setViewportSize({ width, height });
     for (const rom of [horizontal, vertical]) {

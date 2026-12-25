@@ -1,3 +1,5 @@
+import { controlPreference } from "./control-preference.ts";
+
 // Screen directions clockwise from up, in the keypad's four low bits.
 const directions = [1, 3, 2, 6, 4, 12, 8, 9];
 
@@ -23,21 +25,12 @@ export function joystick(key: "x" | "y", clearKeys: () => void, updateButtons: (
   region.dataset.label = key.toUpperCase();
   pad.append(region);
 
-  const preference = `wonderswan:${key}-input:v1`;
-  function apply(value: string | null) {
-    const style = value === "fixed" || value === "floating" ? value : "dpad";
+  controlPreference(select, clearKeys, value => {
+    const style = value === "dpad" || value === "floating" ? value : "fixed";
     select.value = style;
     pad.dataset.input = style;
     region.hidden = style === "dpad";
     region.setAttribute("aria-label", `${key.toUpperCase()} Keypad, ${select.selectedOptions[0].text}`);
-  }
-  let stored = null;
-  try { stored = localStorage.getItem(preference); } catch { /* Use the D-pad. */ }
-  apply(stored);
-  select.addEventListener("change", () => {
-    clearKeys();
-    apply(select.value);
-    try { localStorage.setItem(preference, select.value); } catch { /* Keep the live choice. */ }
   });
 
   let contact: { id: number; x: number; y: number; travel: number } | null = null;

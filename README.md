@@ -146,12 +146,26 @@ some buttons to keep both keypads and the speed controls within reach.
 
 Open **Help → Controls → Directional input** or **More** to set **X Keypad**
 and **Y Keypad** independently, including during fullscreen play.
-Both start as **D-pad**. On a **Fixed joystick**, touch a direction relative
-to the center of the ring. On a **Floating joystick**, touch anywhere in the
-marked X or Y area to set the center, then slide. Keep sliding to change
-direction, return to the center to stop, or lift your thumb to release.
+Both default to **Fixed joystick**. Touch a direction relative to the center
+of the ring. Choose **D-pad** for individual buttons. On a **Floating joystick**,
+touch anywhere in the marked X or Y area to set the center, then slide.
+Keep sliding to change direction, return to the center to stop, or lift
+your thumb to release.
 Each stick supports eight directions at the game's normal movement speed.
-The browser remembers the two settings across games when storage is available.
+
+In the same Controls section, **Slide input** and **Adjacent button combinations**
+start on. Begin anywhere in the A/B group and slide onto a button. The **+**
+between A and B holds both. Slide into empty space to release, then back in
+to press again without lifting. The visible + takes precedence at the inner
+edges of the buttons. With combinations off, the gap is neutral. With Slide
+off, the initial selection (including a pair or no button) lasts until release.
+
+With Slide on, each move selects the region under your finger immediately.
+Holding still never repeats. The game reads buttons at its usual timing, so a press or
+release between reads can be missed. A finger stays with the group where it
+started, even over Start or other controls. Other fingers and keyboard keys
+remain independent. The browser remembers each setting across games when
+storage is available, including earlier keypad choices.
 
 In Help, **Orientation** defaults to **Auto (ROM header)**. Choose
 **Horizontal** for 224×144 or **Vertical** for a 144×224 picture rotated 90°

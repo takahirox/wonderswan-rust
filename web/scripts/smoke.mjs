@@ -9,6 +9,7 @@ import { romLibraryChecks } from './rom-library.mjs';
 import { saveStateChecks } from './save-states.mjs';
 import { installPlayerClock } from './player-clock.mjs';
 import { joystickChecks } from './joystick.mjs';
+import { faceButtonChecks } from './face-buttons.mjs';
 
 const base = process.env.WS_PREVIEW_URL ?? 'http://127.0.0.1:4173/wonderswan-rust/';
 const rom = fileURLToPath(new URL('../../fixtures/generated/keypad-horizontal.ws', import.meta.url));
@@ -167,7 +168,9 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
       const box = control.getBoundingClientRect();
       return { id:control.id, ...box.toJSON(), hit: control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
     });
+    const pair = rect('#face-pair');
     return {
+      pair, pairHit:document.elementFromPoint(pair.x + pair.width/2, pair.y + pair.height/2)?.id,
       image:rect('#screen'), frame:rect('#display'), effect:rect('#screen-effect'),
       safe, sides, stacked:!!game.querySelector('.stacked'), below:!!game.querySelector('.below'),
       management, viewport:[innerWidth,innerHeight],
@@ -251,6 +254,12 @@ async function checkLayout({ orientation = 'horizontal', kind = 'desktop', fulls
     assert.deepEqual(touch.map(b => b.mask).sort((a,b) => a-b), [2,4,8,16,32,64,128,256,512,1024,2048]);
     const button = mask => touch.find(b => b.mask === mask);
     const a = button(4), b = button(8), start = button(2);
+    const {pair} = layout;
+    assert.equal(layout.pairHit, 'face-pair');
+    assert.ok(pair.width >= 24 && pair.height >= 24 && withinSafeArea(pair));
+    assert.equal(pair.left + pair.right, Math.min(a.left,b.left) + Math.max(a.right,b.right));
+    assert.equal(pair.top + pair.bottom, a.top + b.bottom);
+    assert.ok(!overlaps(pair,start) && layout.management.every(target => !overlaps(target,pair)));
     for (const [index,target] of touch.entries()) {
       assert.ok(target.width >= 44 && target.height >= 44, `button ${target.mask} has a practical touch target`);
       assert.ok(target.hit, `button ${target.mask} receives hits at its center`);
@@ -367,16 +376,17 @@ async function checkVolumeGap(session) {
 async function checkTouchGaps(session) {
   const dispatch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', {type,touchPoints});
   const pressed = page.locator('#speed-controls [aria-pressed="true"], .is-pressed');
-  for (const [left,right] of [['#hold-rewind','#hold-speed'], ['[data-button="8"]','[data-button="4"]']]) {
+  for (const [left,right,count] of [['#hold-rewind','#hold-speed',0], ['[data-button="8"]','[data-button="4"]',2]]) {
     const a = await page.locator(left).boundingBox();
     const b = await page.locator(right).boundingBox();
     const x = (a.x + a.width + b.x) / 2;
     const y = (a.y + b.y + b.height) / 2;
     assert.ok(a.x + a.width < x && x < b.x);
     await dispatch('touchStart', {id:1,x,y});
-    assert.equal(await pressed.count(), 0, `touch between ${left} and ${right} at (${x},${y})`);
+    assert.equal(await pressed.count(), count, `touch between ${left} and ${right} at (${x},${y})`);
     await dispatch('touchMove', {id:1,x:b.x + b.width / 2,y:b.y + b.height / 2});
-    assert.equal(await pressed.count(), 0, `slide from gap onto ${right}`);
+    await inputFrames();
+    assert.equal(await pressed.count(), count ? 1 : 0, `slide from gap onto ${right}`);
     await dispatch('touchEnd');
     await expectInput();
   }
@@ -1154,6 +1164,13 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base);
   await page.waitForFunction(() => !document.querySelector('#model').disabled);
+  assert.equal(await page.locator('.dpad[data-input="fixed"] .joystick:visible').count(), 2);
+  assert.equal(await page.locator('#directional-input input:checked').count(), 2);
+  // Exercise the eleven individual buttons in the layout sweep.
+  await page.locator('#more').tap();
+  await page.locator('#x-input').selectOption('dpad');
+  await page.locator('#y-input').selectOption('dpad');
+  await page.locator('#menu-close').tap();
   await checkLayout({ kind:'portrait' });
   assert.equal(await page.locator('#touch-controls .dpad:visible').count(), 2);
   await screenshot('mobile-empty');
@@ -1212,6 +1229,7 @@ try {
   const controlGeometry = () => Promise.all(['#pause','#reset','#game'].map(selector => page.locator(selector).boundingBox()));
   const playingGeometry = await controlGeometry();
   await checkTouchGaps(cdp);
+  await faceButtonChecks(page, cdp, expectInput, inputFrames);
   await screenshot('mobile-playing', false);
   await page.locator('#pause').tap();
   assert.deepEqual(await controlGeometry(), playingGeometry, 'Resume leaves the player and gameplay targets in place');
@@ -1252,7 +1270,7 @@ try {
     assert.equal(await speed.getAttribute('aria-pressed'), 'true');
     assert.equal(await reverse.getAttribute('aria-pressed'), 'false');
     assert.ok(await page.evaluate(() => getSelection().isCollapsed));
-    await expectInput(0, 0, 4);
+    await expectInput(); // A released over Start, which remains untouched.
     await dispatch('touchCancel', []);
     assert.equal(await speed.getAttribute('aria-pressed'), 'false');
     await expectInput();
